@@ -1,6 +1,9 @@
 import { getWidgetSizeOption, type WidgetSize } from './widget-sizes.js';
 import type { WidgetEdge } from './types.js';
 
+// Reserve the caption from the start so processing never displaces the plane.
+export const SLIPSTREAM_LAYOUT = { width: 118, height: 52 } as const;
+
 /** Text and hit targets have a minimum size independent of the decorative rail. */
 export const getQuietWidgetLayout = (edge: WidgetEdge, size: WidgetSize, open: boolean) => {
   const scale = open ? 1 : Math.max(0.75, getWidgetSizeOption(size).scale);

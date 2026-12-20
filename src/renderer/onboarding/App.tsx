@@ -3,7 +3,7 @@ import { useAuthResendCooldown } from '../use-auth-resend-cooldown';
 import { WORKFLOW_PRESETS, getWorkflowPreset } from '../../shared/workflow-presets';
 import { cleanupFallbackMessage, type CleanupOutcome } from '../../shared/cleanup-outcome';
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { CheckIcon, SpeakerLoudIcon, KeyboardIcon } from '@radix-ui/react-icons';
+import { CheckIcon, KeyboardIcon } from '@radix-ui/react-icons';
 import { createCaptureId } from '../../shared/latency';
 import {
   getHotkeyLabelForPlatform,
@@ -38,6 +38,7 @@ import {
 } from './state-transitions';
 import {
   BrandLockup,
+  FlightPath,
   EdgeBookmark,
   Keycap,
   StatusGlyph,
@@ -81,7 +82,7 @@ const STEP_COPY = [
   null,
   {
     title: 'Your voice, in your words.',
-    lede: 'Hold your key, speak naturally, and release. Dictate into ordinary editable fields, with clipboard recovery when needed.'
+    lede: 'Place your cursor where you want to write. Hold your key, speak naturally, then release to paste.'
   },
   {
     title: 'Start with your email.',
@@ -128,7 +129,7 @@ const MAC_STEP_COPY = [
   },
   {
     title: 'Let your key reach speakeasy.',
-    lede: 'Accessibility lets speakeasy. detect Right Option while you work in another app.'
+    lede: 'Accessibility lets speakeasy. detect your shortcut while you work in another app.'
   },
   {
     title: 'Choose your push-to-talk key.',
@@ -229,6 +230,7 @@ const App = (): JSX.Element => {
   const [practiceCleanupOutcome, setPracticeCleanupOutcome] = useState<CleanupOutcome>();
   const [practiceText, setPracticeText] = useState(PREVIEW_PRACTICE === 'confirmed' || PREVIEW_PRACTICE === 'pending' ? 'I’ll send the notes after lunch.' : '');
   const [practiceSuccessful, setPracticeSuccessful] = useState(PREVIEW_PRACTICE === 'confirmed');
+  const [showPracticeInk, setShowPracticeInk] = useState(false);
   const [practiceAttemptAllowance, setPracticeAttemptAllowance] =
     useState<PracticeAttemptAllowance | null>(null);
   const [pendingOperationId, setPendingOperationId] = useState(PREVIEW_PRACTICE === 'pending' ? 'preview-operation' : '');
@@ -381,6 +383,7 @@ const App = (): JSX.Element => {
   useEffect(() => {
     headingRef.current?.focus();
     setHelpOpen(false);
+    setShowPracticeInk(false);
     setError('');
   }, [step]);
 
@@ -471,6 +474,7 @@ const App = (): JSX.Element => {
           : 'Practice text could not be inserted.'
       );
     }
+    const insertedText = field.value;
     setPendingOperationId(result.operationId);
     const next = await window.speakeasy?.acknowledgeOnboardingPractice(
       result.operationId,
@@ -479,6 +483,11 @@ const App = (): JSX.Element => {
     if (next) applyState(next, false);
     setPendingOperationId('');
     setError('');
+    // Show ink only for the original, unedited field when the whole message fits.
+    setShowPracticeInk(
+      practiceFieldRef.current === field && field.value === insertedText &&
+      field.scrollHeight <= field.clientHeight
+    );
     setPracticeSuccessful(true);
     setStatus('idle');
     showStatus('Your practice message is ready. Continue when you’re ready.', 'success', platformSteps.nativePasteProof);
@@ -981,10 +990,17 @@ const App = (): JSX.Element => {
     if (step === 1) {
       return (
         <div className="welcome-proof">
-          <p className="welcome-example">A clear thought, ready to send.</p>
+          <div className="spoken-example">
+            <p className="task-kicker">You say</p>
+            <p>“Let’s meet at <s>three</s>… actually, four.”</p>
+          </div>
+          <div className="written-example">
+            <p className="task-kicker">With Polish on</p>
+            <p className="welcome-example">Let’s meet at four<span>.</span></p>
+          </div>
           <div className="three-beat" aria-label="Hold, speak, release">
             <div><span>01</span><strong>Hold</strong><small>Your chosen key</small></div>
-            <div><span>02</span><strong>Speak</strong><small>In any app</small></div>
+            <div><span>02</span><strong>Speak</strong><small>In a text field</small></div>
             <div><span>03</span><strong>Release</strong><small>Finished text lands</small></div>
           </div>
         </div>
@@ -1118,7 +1134,12 @@ const App = (): JSX.Element => {
       const unavailable = state.device.microphoneStatus === 'unavailable' || status === 'microphone-unavailable';
       return (
         <div className="device-proof" data-state={denied ? 'denied' : unavailable ? 'unavailable' : state.device.microphoneStatus}>
-          <div className="permission-orbit"><SpeakerLoudIcon width={32} height={32} aria-hidden="true" /></div>
+          <div className="permission-orbit">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+              <rect x="9" y="2.5" width="6" height="12" rx="3" />
+              <path d="M5 10.5a7 7 0 0 0 14 0M12 18v3.5M9 21.5h6" />
+            </svg>
+          </div>
           <h2>{denied ? 'Microphone access is off' : unavailable ? 'No microphone responded' : state.device.microphoneStatus === 'granted' ? 'Microphone ready' : 'Microphone access'}</h2>
           <p>{denied ? `Allow speakeasy. to use your microphone in ${isMac ? 'System Settings' : 'Windows Settings'}, then return here.` : unavailable ? 'Connect or enable a microphone, then try this check again.' : 'speakeasy. listens only between your physical key press and release.'}</p>
           {denied ? (
@@ -1143,7 +1164,7 @@ const App = (): JSX.Element => {
         <div className="device-proof" data-state={granted ? 'granted' : 'missing'}>
           <div className="permission-orbit"><KeyboardIcon width={32} height={32} aria-hidden="true" /></div>
           <h2>{granted ? 'Accessibility ready' : 'Accessibility access'}</h2>
-          <p>speakeasy. uses Accessibility only to detect your hold-to-talk key while another app has focus.</p>
+          <p>speakeasy. also uses Accessibility to check which text field is active before pasting your words.</p>
           {!granted ? (
             <>
               <button className="secondary-button" type="button" onClick={() => void window.speakeasy?.openAccessibilityPrivacySettings()}>
@@ -1178,7 +1199,6 @@ const App = (): JSX.Element => {
           <div className="positioning-lesson" aria-label="The speakeasy. bookmark snaps to the left, right, or top physical display edge, never the bottom">
             <div className="mini-display">
               <div className="mini-app"><span /><span /><span /></div>
-              <div className="position-guide" aria-hidden="true"><span>left</span><span>top</span><span>right</span><span>never bottom</span></div>
               <EdgeBookmark />
             </div>
             <div>
@@ -1206,7 +1226,7 @@ const App = (): JSX.Element => {
         <div className="practice-coaching">
           <div className="practice-gesture" aria-hidden="true">
             <div className="practice-key"><Keycap label={hotkeyLabel} held={false} /></div>
-            <div className="practice-signal"><Waveform active={false} /></div>
+            <div className="practice-signal"><Waveform /></div>
             <span className="cursor-resolution">|<i>.</i></span>
           </div>
           <ol className="practice-steps">
@@ -1214,13 +1234,11 @@ const App = (): JSX.Element => {
             <li><span>02</span><div><strong>Hold and speak</strong><small>{hotkeyLabel}, then your message</small></div></li>
             <li><span>03</span><div><strong>Release</strong><small>Finished text is inserted directly</small></div></li>
           </ol>
-          <p className="quiet-note"><strong>Practice now</strong> only arms the field. Recording begins when you hold the real key.</p>
+          <p className="quiet-note"><strong>Practice now</strong> opens a text field. Recording starts when you hold your key.</p>
         </div>
       );
     }
     if (step === platformSteps.nativePasteProof) {
-      const active = ['listening', 'transcribing', 'polishing'].includes(status);
-      const processing = ['transcribing', 'polishing'].includes(status);
       const failed = status === 'error' || status === 'microphone-denied' || status === 'microphone-unavailable';
       const practiceState = practiceSuccessful
         ? 'complete'
@@ -1229,9 +1247,6 @@ const App = (): JSX.Element => {
           : failed
             ? 'error'
             : status;
-      const completedPracticeText = practiceText.trim();
-      const completedPracticeBody = completedPracticeText.replace(/[.!?]+$/, '');
-      const completedPracticeEnd = completedPracticeText.match(/[.!?]+$/)?.[0] ?? '.';
       return (
         <div className="practice-stage" data-practice-state={practiceState}>
           <div className="practice-field-heading">
@@ -1245,19 +1260,19 @@ const App = (): JSX.Element => {
                 id="practice-field"
                 rows={5}
                 value={practiceText}
-                onChange={(event) => setPracticeText(event.target.value)}
+                onChange={(event) => {
+                  setShowPracticeInk(false);
+                  setPracticeText(event.target.value);
+                }}
                 placeholder="Your first speakeasy. dictation will appear here."
               />
-              <span className="signal-flight" aria-hidden="true" />
-              {practiceSuccessful ? (
+              {practiceSuccessful && showPracticeInk ? (
                 <p className="practice-final-copy" aria-hidden="true">
-                  {completedPracticeBody}<span>{completedPracticeEnd}</span>
+                  <span className="practice-ink" onAnimationEnd={() => setShowPracticeInk(false)}>
+                    {practiceText}<span />
+                  </span>
                 </p>
               ) : null}
-            </div>
-            <div className="practice-listening-rail" aria-hidden="true">
-              <EdgeBookmark active={status === 'listening'} processing={processing} complete={practiceSuccessful} />
-              <div className="speech-ribbon"><Waveform active={active} /></div>
             </div>
           </div>
           <div className="composer-status" role={error ? 'alert' : 'status'} aria-live={error ? 'assertive' : 'polite'}>
@@ -1350,7 +1365,7 @@ const App = (): JSX.Element => {
         )}
         <div className="ready-wayfinding">
           <StatusGlyph kind="success" />
-          <div><strong>The bookmark stays at your display edge.</strong><span>Open it for Settings, usage, and support whenever you need them.</span></div>
+          <div><strong>Look for the plane at the edge of your screen.</strong><span>It flies beside your pointer as you speak. Open it at rest for settings and help.</span></div>
         </div>
       </div>
     );
@@ -1375,7 +1390,7 @@ const App = (): JSX.Element => {
             const visualState = index < chapterIndex ? 'complete' : index === chapterIndex ? 'current' : 'upcoming';
             return (
               <li key={chapter} data-state={visualState} aria-current={visualState === 'current' ? 'step' : undefined}>
-                <span className="chapter-dot" aria-hidden="true">{visualState === 'complete' ? <CheckIcon /> : index + 1}</span>
+                <span className="chapter-dot" aria-hidden="true">{visualState === 'complete' ? <CheckIcon /> : null}</span>
                 <span>{chapter}</span>
                 <span className="sr-only">{visualState}</span>
               </li>
@@ -1390,7 +1405,7 @@ const App = (): JSX.Element => {
 
       <section className="quiet-main" aria-labelledby="setup-title">
         <section className="quiet-copy">
-          <div className="copy-top">
+          <div className="copy-top" key={step}>
             <p className="eyebrow">
               {CHAPTERS[chapterIndex]} <span aria-hidden="true">·</span> Step {step} of {stepCount}
             </p>
@@ -1414,14 +1429,14 @@ const App = (): JSX.Element => {
             ) : null}
           </div>
 
-          {step === platformSteps.nativePasteProof ? (
+          {step === platformSteps.nativePasteProof && !practiceSuccessful ? (
             <div className="gesture-cue">
               <Keycap label={hotkeyLabel} held={status === 'listening'} />
-              <span className="gesture-line" aria-hidden="true" />
-              <div><strong>Hold · speak · release</strong><span>Use the real motion you’ll use everywhere.</span></div>
+              <div><strong>Hold to speak</strong><span>Release to finish.</span></div>
             </div>
           ) : null}
 
+          <FlightPath />
           <footer className="quiet-copy-footer">
             {step > 1 ? (
               <button type="button" className="text-button" onClick={() => { setStatusNotice(null); setStep(step - 1); }}>← Back</button>

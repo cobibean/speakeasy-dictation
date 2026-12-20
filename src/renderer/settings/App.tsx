@@ -1,5 +1,6 @@
 import { applyAppTheme } from '../ui/app-theme';
 import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
+import { FlightHeader } from '../ui/PaperPlane';
 import HudSettingsForm from '../ui/HudSettingsForm';
 import { reconcileSettingDraft } from '../ui/settings-draft';
 import type {
@@ -89,7 +90,6 @@ const createEmptyRuntimeState = (): SpeakeasyRuntimeState => ({
 const App = (): JSX.Element => {
   const [apiKey, setApiKey] = useState('');
   const [productAuthEmail, setProductAuthEmail] = useState('');
-  const [showApiKey, setShowApiKey] = useState(false);
   const [dictationSounds, setDictationSounds] = useState(true);
   const [polishBeforePaste, setPolishBeforePaste] = useState(true);
   const [cleanupStrength, setCleanupStrength] = useState<CleanupStrength>('minimal');
@@ -155,13 +155,19 @@ const App = (): JSX.Element => {
     };
   }, []);
 
-  const hasApiKey = apiKey.trim().length > 0;
+  const hasApiKey = initialApiKey.trim().length > 0;
   const isDirty =
     apiKey.trim() !== initialApiKey ||
     productAuthEmail.trim() !== initialProductAuthEmail ||
     polishBeforePaste !== initialPolishBeforePaste ||
     cleanupStrength !== initialCleanupStrength ||
     widgetOpacity !== initialWidgetOpacity;
+
+  useEffect(() => {
+    if (status !== 'saved') return;
+    const timer = window.setTimeout(() => setStatus('idle'), 1200);
+    return () => window.clearTimeout(timer);
+  }, [status]);
 
   const saveSettings = async () => {
     if (!window.speakeasy) {
@@ -170,22 +176,21 @@ const App = (): JSX.Element => {
 
     setStatus('saving');
     try {
-    const trimmedApiKey = apiKey.trim();
-    const trimmedProductAuthEmail = productAuthEmail.trim().toLowerCase();
-    if (runtimeState.capabilities.byoApiKey) {
-      await window.speakeasy.setSettings('groqApiKey', trimmedApiKey);
-    }
-    await window.speakeasy.setSettings('productAuthEmail', trimmedProductAuthEmail);
-    await window.speakeasy.setSettings('polishBeforePaste', polishBeforePaste);
-    await window.speakeasy.setSettings('cleanupStrength', cleanupStrength);
-    await window.speakeasy.setSettings('widgetOpacity', widgetOpacity);
-    setInitialWidgetOpacity(widgetOpacity);
-    setInitialApiKey(trimmedApiKey);
-    setInitialProductAuthEmail(trimmedProductAuthEmail);
-    setInitialPolishBeforePaste(polishBeforePaste);
-    setInitialCleanupStrength(cleanupStrength);
-    setStatus('saved');
-    window.setTimeout(() => setStatus('idle'), 1200);
+      const trimmedApiKey = apiKey.trim();
+      const trimmedProductAuthEmail = productAuthEmail.trim().toLowerCase();
+      if (runtimeState.capabilities.byoApiKey) {
+        await window.speakeasy.setSettings('groqApiKey', trimmedApiKey);
+      }
+      await window.speakeasy.setSettings('productAuthEmail', trimmedProductAuthEmail);
+      await window.speakeasy.setSettings('polishBeforePaste', polishBeforePaste);
+      await window.speakeasy.setSettings('cleanupStrength', cleanupStrength);
+      await window.speakeasy.setSettings('widgetOpacity', widgetOpacity);
+      setInitialWidgetOpacity(widgetOpacity);
+      setInitialApiKey(trimmedApiKey);
+      setInitialProductAuthEmail(trimmedProductAuthEmail);
+      setInitialPolishBeforePaste(polishBeforePaste);
+      setInitialCleanupStrength(cleanupStrength);
+      setStatus('saved');
     } catch (error) {
       setStatus('error');
       throw error;
@@ -260,19 +265,18 @@ const App = (): JSX.Element => {
   return (
     <div className="settings-root">
       <div className="settings-shell">
-        <div className="settings-header">
-          <div className="settings-kicker">{runtimeState.diagnostics.appName}</div>
+        <header className="settings-header">
+          <FlightHeader />
           <h1>Settings</h1>
-        </div>
+        </header>
 
         <HudSettingsForm
           apiKey={apiKey}
           productAuthEmail={productAuthEmail}
-          showApiKey={showApiKey}
           hasApiKey={hasApiKey}
           dictationSounds={dictationSounds}
           onDictationSoundsChange={async enabled => { await window.speakeasy?.setSettings('dictationSounds', enabled); }}
-              polishBeforePaste={polishBeforePaste}
+          polishBeforePaste={polishBeforePaste}
           cleanupStrength={cleanupStrength}
           hotkey={hotkey}
           widgetSize={widgetSize}
@@ -285,7 +289,6 @@ const App = (): JSX.Element => {
           authBusy={authBusy}
           onApiKeyChange={setApiKey}
           onProductAuthEmailChange={setProductAuthEmail}
-          onToggleApiKeyVisibility={() => setShowApiKey((value) => !value)}
           onPolishBeforePasteChange={setPolishBeforePaste}
           onCleanupStrengthChange={setCleanupStrength}
           onHotkeyChange={persistHotkey}

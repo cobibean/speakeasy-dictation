@@ -107,6 +107,18 @@ type AudioCapturePayload = {
   clientLatencyMarks?: LatencyMarkPayload[];
 };
 
+// did-finish-load can beat React's first effect. Preserve only the latest
+// request while no panel is mounted, including a default (no category) open.
+type PanelCategory = 'dictation' | 'appearance' | 'account' | 'help';
+type PanelListener = (category?: PanelCategory) => void;
+let pendingPanel: { category?: PanelCategory } | null = null;
+const panelListeners = new Set<PanelListener>();
+ipcRenderer.on(IPC_CHANNELS.OVERLAY_PANEL_OPEN, (_event: unknown, value: unknown) => {
+  const category = value === 'dictation' || value === 'appearance' || value === 'account' || value === 'help' ? value : undefined;
+  if (!panelListeners.size) pendingPanel = { category };
+  else panelListeners.forEach(callback => callback(category));
+});
+
 contextBridge.exposeInMainWorld('speakeasy', {
   onRecordingStart: (callback: (captureId?: string) => void): Cleanup => {
     const listener = (_event: unknown, captureId?: unknown) => callback(
@@ -248,12 +260,14 @@ contextBridge.exposeInMainWorld('speakeasy', {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.RUNTIME_CHANGED, listener);
   },
 
-  onOpenPanel: (callback: (category?: 'dictation' | 'appearance' | 'account' | 'help') => void): Cleanup => {
-    const listener = (_event: unknown, category: unknown) => {
-      callback(category === 'dictation' || category === 'appearance' || category === 'account' || category === 'help' ? category : undefined);
-    };
-    ipcRenderer.on(IPC_CHANNELS.OVERLAY_PANEL_OPEN, listener);
-    return () => ipcRenderer.removeListener(IPC_CHANNELS.OVERLAY_PANEL_OPEN, listener);
+  onOpenPanel: (callback: PanelListener): Cleanup => {
+    panelListeners.add(callback);
+    if (pendingPanel) {
+      const { category } = pendingPanel;
+      pendingPanel = null;
+      callback(category);
+    }
+    return () => { panelListeners.delete(callback); };
   },
 
   onOnboardingProtocolWake: (callback: VoidCallback): Cleanup => {

@@ -1,16 +1,18 @@
 import type { SettingsCategory } from '../shared/types.js';
-import { BrowserWindow, screen } from 'electron';
+import { BrowserWindow, screen, type Rectangle } from 'electron';
 import { uIOhook } from 'uiohook-napi';
 import { getRendererUrl, getPreloadPath } from './renderer-paths.js';
 import { IPC_CHANNELS } from '../shared/ipc-channels.js';
 import { getStore } from './store.js';
 import type { OverlayAttachment, OverlayLayoutPayload, OverlayStatus, WidgetPosition } from '../shared/types.js';
-import { getQuietWidgetLayout } from '../shared/quiet-widget-layout.js';
+import { getQuietWidgetLayout, SLIPSTREAM_LAYOUT } from '../shared/quiet-widget-layout.js';
+import { isCaptureId } from '../shared/latency.js';
 import {
   getAttachmentForPoint,
   getAttachmentForPosition,
   getAnchoredOverlayLayout,
-  getOverlayMoveSettleDelay
+  getOverlayMoveSettleDelay,
+  getPointerOverlayBounds
 } from './overlay-layout.js';
 import { createOverlayMoveSettler, type OverlayMoveSettler } from './overlay-move-settler.js';
 import { shouldIgnoreOverlayMouse, type HitRect } from './overlay-hit-test.js';
@@ -20,26 +22,51 @@ let currentVisualLayout: OverlayLayoutPayload | null = null;
 let overlayVisibilityRequested = false;
 let displayRecoveryRegistered = false;
 let applyingBounds = false;
+let lastAppliedBounds: Rectangle | null = null;
 let moveSettler: OverlayMoveSettler | null = null;
 let currentAttachment: OverlayAttachment = { edge: 'right', offset: 0.42 };
 let interactiveRegions: HitRect[] | null = null;
 let pointerHeld = false;
 let ignoringMouse = false;
 
-// Native drag regions do not produce Chromium hover events. Use the existing
-// global mouse hook and screen coordinates so the grip never becomes click-through.
-const updateMouseHitTest = (): void => {
-  if (!overlayWindow || !overlayWindow.isVisible()) return;
-  const ignore = interactiveRegions !== null && shouldIgnoreOverlayMouse(
-    screen.getCursorScreenPoint(), overlayWindow.getBounds(), interactiveRegions, pointerHeld
-  );
-  if (ignore === ignoringMouse) return;
+type PointerSnapshot = { session: string; point: WidgetPosition };
+type PointerPlacement = PointerSnapshot & {
+  homeDisplayId: number;
+  homeBounds: Rectangle;
+  wasFocusable: boolean;
+};
+
+// Key-down precedes permission checks and recorder startup. Don't move the
+// widget until the renderer actually accepts that capture.
+let pendingPointer: PointerSnapshot | null = null;
+let placement: PointerPlacement | null = null;
+
+export const rememberOverlayPointer = (session: string): void => {
+  pendingPointer = { session, point: screen.getCursorScreenPoint() };
+};
+
+export const clearPendingOverlayPointer = (): void => {
+  pendingPointer = null;
+};
+
+export const setOverlayMousePassthrough = (ignore: boolean): void => {
+  if (!overlayWindow || placement || ignore === ignoringMouse) return;
   ignoringMouse = ignore;
   overlayWindow.setIgnoreMouseEvents(ignore, { forward: true });
 };
 
+// Native drag regions do not produce Chromium hover events. Use the existing
+// global mouse hook and screen coordinates so the grip never becomes click-through.
+const updateMouseHitTest = (): void => {
+  if (!overlayWindow || placement || !overlayWindow.isVisible()) return;
+  const ignore = interactiveRegions !== null && shouldIgnoreOverlayMouse(
+    screen.getCursorScreenPoint(), overlayWindow.getBounds(), interactiveRegions, pointerHeld
+  );
+  setOverlayMousePassthrough(ignore);
+};
+
 const handleGlobalMouseDown = (): void => {
-  if (!overlayWindow?.isVisible() || interactiveRegions === null) return;
+  if (placement || !overlayWindow?.isVisible() || interactiveRegions === null) return;
   pointerHeld = !shouldIgnoreOverlayMouse(
     screen.getCursorScreenPoint(), overlayWindow.getBounds(), interactiveRegions, false
   );
@@ -71,12 +98,38 @@ const getInitialBounds = (): { width: number; height: number; x: number; y: numb
   };
 };
 
-const applyCurrentLayout = (): void => {
+const sameBounds = (a: Rectangle, b: Rectangle): boolean =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
+const applyBounds = (window: BrowserWindow, bounds: Rectangle): void => {
+  if (sameBounds(window.getBounds(), bounds)) return;
+  // A transparent, borderless panel changes aspect ratio between layouts. Snap
+  // atomically and ignore delayed native move notifications for that exact snap.
+  applyingBounds = true;
+  try {
+    window.setBounds(bounds, false);
+    lastAppliedBounds = window.getBounds();
+  } finally {
+    applyingBounds = false;
+  }
+};
+
+const applyCurrentLayout = (returning?: PointerPlacement): void => {
   if (!overlayWindow || !currentVisualLayout) {
     return;
   }
 
-  const workArea = screen.getDisplayMatching(overlayWindow.getBounds()).workArea;
+  if (placement) {
+    const { point } = placement;
+    applyBounds(overlayWindow, getPointerOverlayBounds(point, screen.getDisplayNearestPoint(point).workArea));
+    return;
+  }
+
+  const display = returning
+    ? screen.getAllDisplays().find(d => d.id === returning.homeDisplayId)
+      ?? screen.getDisplayMatching(returning.homeBounds)
+    : screen.getDisplayMatching(overlayWindow.getBounds());
+  const workArea = display.workArea;
   const fitted = getAnchoredOverlayLayout(currentAttachment, currentVisualLayout, workArea);
   currentAttachment = {
     ...currentAttachment, bookmarkOffset: fitted.bookmarkOffset, railReversed: fitted.railReversed
@@ -85,37 +138,71 @@ const applyCurrentLayout = (): void => {
     x: fitted.position.x + fitted.bookmarkOffset.x,
     y: fitted.position.y + fitted.bookmarkOffset.y
   };
-  overlayWindow.webContents.send(IPC_CHANNELS.OVERLAY_ATTACHMENT_CHANGED, currentAttachment);
+  const contents = overlayWindow.webContents;
+  if (!contents.isDestroyed() && !contents.isCrashed()) {
+    contents.send(IPC_CHANNELS.OVERLAY_ATTACHMENT_CHANGED, currentAttachment);
+  }
   const targetBounds = {
     x: fitted.position.x - SHADOW_GUTTER.left,
     y: fitted.position.y - SHADOW_GUTTER.top,
     width: Math.round(fitted.width + SHADOW_GUTTER.left + SHADOW_GUTTER.right),
     height: Math.round(fitted.height + SHADOW_GUTTER.top + SHADOW_GUTTER.bottom)
   };
-  const currentBounds = overlayWindow.getBounds();
-  if (
-    currentBounds.x === targetBounds.x &&
-    currentBounds.y === targetBounds.y &&
-    currentBounds.width === targetBounds.width &&
-    currentBounds.height === targetBounds.height
-  ) {
-    // Native dragging may already have placed the window exactly at its snap.
-    getStore().set('widgetPosition', bookmarkPosition);
-    return;
+  applyBounds(overlayWindow, targetBounds);
+  if (!returning) {
+    const store = getStore();
+    const previous = store.get('widgetPosition');
+    if (previous?.x !== bookmarkPosition.x || previous?.y !== bookmarkPosition.y) {
+      store.set('widgetPosition', bookmarkPosition);
+    }
   }
-  applyingBounds = true;
-  // Animated bounds changes are unreliable for a transparent, borderless
-  // window that changes aspect ratio while snapping between top and side
-  // edges. Keep the native drag uninterrupted, then apply one atomic snap.
-  overlayWindow.setBounds(targetBounds, false);
-  getStore().set('widgetPosition', bookmarkPosition);
-  setTimeout(() => {
-    applyingBounds = false;
-  }, 0);
+};
+
+const parkByPointer = (window: BrowserWindow, session: string): void => {
+  if (placement?.session === session) return;
+  const point = pendingPointer?.session === session
+    ? pendingPointer.point
+    : screen.getCursorScreenPoint();
+  if (pendingPointer?.session === session) clearPendingOverlayPointer();
+  if (!placement) {
+    const homeBounds = window.getBounds();
+    const homeDisplayId = screen.getDisplayMatching(homeBounds).id;
+    const wasFocusable = window.isFocusable();
+    moveSettler?.reset();
+    pointerHeld = false;
+    setOverlayMousePassthrough(true);
+    if (wasFocusable) window.setFocusable(false);
+    placement = { session, point, homeBounds, homeDisplayId, wasFocusable };
+  } else {
+    // A new hold may interrupt a previous success glint. Keep the original home.
+    placement = { ...placement, session, point };
+  }
+  applyCurrentLayout();
+};
+
+const restoreEdge = (): void => {
+  if (!placement || !overlayWindow) return;
+  const returning = placement;
+  placement = null;
+  applyCurrentLayout(returning);
+  if (returning.wasFocusable) overlayWindow.setFocusable(true);
+  updateMouseHitTest();
+};
+
+// A reload or crash cannot send the ordinary closing layout. Let the next
+// renderer publish its own hit regions before accepting clicks again.
+const resetRendererPlacement = (): void => {
+  clearPendingOverlayPointer();
+  if (!overlayWindow || overlayWindow.isDestroyed()) return;
+  moveSettler?.reset();
+  pointerHeld = false;
+  interactiveRegions = [];
+  restoreEdge();
+  setOverlayMousePassthrough(true);
 };
 
 const settleOverlayAtPoint = (pointer: WidgetPosition): void => {
-  if (!overlayWindow || applyingBounds) return;
+  if (!overlayWindow || placement || applyingBounds) return;
   const workArea = screen.getDisplayNearestPoint(pointer).workArea;
   const nextAttachment = getAttachmentForPoint(pointer, workArea);
   const edgeChanged = nextAttachment.edge !== currentAttachment.edge;
@@ -162,7 +249,7 @@ const showOverlayWhenReady = (
     if (!overlayVisibilityRequested || window.isDestroyed()) {
       return;
     }
-    if (active) {
+    if (active && !placement) {
       window.show();
       window.focus();
     } else if (!window.isVisible()) {
@@ -234,6 +321,10 @@ export const createOverlayWindow = (): BrowserWindow => {
   uIOhook.on('mouseup', handleGlobalMouseUp);
   uIOhook.on('mousedown', handleGlobalMouseDown);
   uIOhook.on('mousemove', updateMouseHitTest);
+  overlayWindow.webContents.on('render-process-gone', resetRendererPlacement);
+  overlayWindow.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) resetRendererPlacement();
+  });
   overlayWindow.webContents.on('did-finish-load', () => {
     overlayWindow?.webContents.send(IPC_CHANNELS.OVERLAY_ATTACHMENT_CHANGED, currentAttachment);
   });
@@ -248,9 +339,9 @@ export const createOverlayWindow = (): BrowserWindow => {
     }
   });
   overlayWindow.on('move', () => {
-    if (!overlayWindow || applyingBounds) {
-      return;
-    }
+    if (!overlayWindow || applyingBounds || placement) return;
+    if (lastAppliedBounds && sameBounds(overlayWindow.getBounds(), lastAppliedBounds)) return;
+    lastAppliedBounds = null;
     moveSettler?.onMove();
   });
   overlayWindow.on('closed', () => {
@@ -262,6 +353,9 @@ export const createOverlayWindow = (): BrowserWindow => {
     interactiveRegions = null;
     pointerHeld = false;
     ignoringMouse = false;
+    lastAppliedBounds = null;
+    placement = null;
+    clearPendingOverlayPointer();
     overlayWindow = null;
     overlayVisibilityRequested = false;
   });
@@ -285,6 +379,8 @@ export const showOverlayWindow = (options?: { active?: boolean }): void => {
 
 export const hideOverlayWindow = (): void => {
   overlayVisibilityRequested = false;
+  clearPendingOverlayPointer();
+  restoreEdge();
   overlayWindow?.hide();
 };
 
@@ -299,6 +395,7 @@ export const sendFinalTranscript = (text: string): void => {
 export const openOverlayPanel = (category?: SettingsCategory): void => {
   overlayVisibilityRequested = true;
   const window = overlayWindow ?? createOverlayWindow();
+  restoreEdge();
   showOverlayWhenReady(window, true);
   if (window.webContents.isLoadingMainFrame()) {
     window.webContents.once('did-finish-load', () => {
@@ -315,15 +412,29 @@ export const sendRecordingRecovery = (reason: string): void => {
   overlayWindow?.webContents.send(IPC_CHANNELS.RECORDING_RECOVER, reason);
 };
 
-export const setOverlayLayout = ({ width, height, bookmark, interactiveRegions: regions }: OverlayLayoutPayload): void => {
+export const setOverlayLayout = ({ width, height, bookmark, pointerSession, interactiveRegions: regions }: OverlayLayoutPayload): void => {
   const window = overlayWindow ?? createOverlayWindow();
+  if (pointerSession !== undefined ||
+    (width === SLIPSTREAM_LAYOUT.width && height === SLIPSTREAM_LAYOUT.height)) {
+    // Never reinterpret an incomplete flight request as a draggable bookmark.
+    if (!isCaptureId(pointerSession)) {
+      restoreEdge();
+    } else if (overlayVisibilityRequested) {
+      parkByPointer(window, pointerSession);
+    }
+    return;
+  }
   interactiveRegions = Array.isArray(regions) && regions.length <= 8 && regions.every(region =>
     region && [region.x, region.y, region.width, region.height].every(Number.isFinite) &&
     region.width >= 0 && region.height >= 0
   ) ? regions : null;
   currentVisualLayout = { width, height, bookmark };
-  applyCurrentLayout();
-  updateMouseHitTest();
+  if (placement) {
+    restoreEdge();
+  } else {
+    applyCurrentLayout();
+    updateMouseHitTest();
+  }
   if (overlayVisibilityRequested) {
     showOverlayWhenReady(window);
   }

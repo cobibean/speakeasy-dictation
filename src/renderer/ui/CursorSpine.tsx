@@ -2,10 +2,9 @@ import { useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefOb
 import { createAfterglow } from './afterglow';
 import { useReducedMotion } from './use-reduced-motion';
 import './afterglow.css';
-import symbolReverse from '../assets/brand/symbol-reverse.svg';
-import brandLockup from '../assets/brand/lockup-horizontal-color.svg';
-import brandLockupReverse from '../assets/brand/lockup-horizontal-reverse.svg';
-import { Cross2Icon } from '@radix-ui/react-icons';
+import './slipstream-bookmark.css';
+import PaperPlane, { FlightHeader } from './PaperPlane';
+import { ArrowRightIcon, Cross2Icon } from '@radix-ui/react-icons';
 import type { OverlayStatus, WidgetEdge, WidgetPosition } from '../../shared/types';
 
 const SIGNAL_VALUES = [32, 66, 42, 84, 55, 26, 72, 48, 90, 38, 64, 30, 78, 46, 58, 24, 70, 40];
@@ -106,8 +105,18 @@ const CursorSpine = ({
         title={settingsOpen ? 'Close settings' : 'Open settings'}
         onClick={onToggleSettings}
       >
-        <img src={symbolReverse} alt="" />
+        <PaperPlane className="spine-folded-plane" />
       </button>
+      <svg
+        className="spine-ink-trail"
+        aria-hidden="true"
+        viewBox={edge === 'top' ? '0 0 72 44' : '0 0 44 72'}
+        preserveAspectRatio="none"
+      >
+        {edge === 'top'
+          ? <path d="M0 23C24 34 41 13 72 22C39 16 26 37 0 23Z" />
+          : <path d="M19 0C8 22 32 41 22 72C29 38 4 24 19 0Z" />}
+      </svg>
       <span className="spine-state-pip" aria-hidden="true" />
     </div>
     {onSignIn || cleanupFallback || pasteRecovery ? (
@@ -117,16 +126,20 @@ const CursorSpine = ({
         aria-label={`${statusLabel}. ${onSignIn ? 'Open Account & billing' : 'Dismiss notice'}`}
         title={onSignIn ? 'Open Account & billing' : 'Dismiss notice'}
         onClick={onSignIn ?? (pasteRecovery ? onDismissPasteRecovery : onDismissCleanup)}
-      >{statusLabel}</button>
+      >
+        <span className="spine-notice-action">
+          {statusLabel}
+          {onSignIn
+            ? <ArrowRightIcon width={16} height={16} aria-hidden="true" />
+            : <Cross2Icon width={16} height={16} aria-hidden="true" />}
+        </span>
+      </button>
     ) : <span className="spine-status-label">{statusLabel}</span>}
 
     {settingsOpen ? (
       <aside id="speakeasy-settings-panel" className="spine-settings-sheet no-drag" aria-label="speakeasy. settings">
         <header className="spine-settings-header">
-          <div className="spine-settings-brand">
-            <img className="brand-on-light" src={brandLockup} alt="speakeasy." />
-            <img className="brand-on-dark" src={brandLockupReverse} alt="speakeasy." />
-          </div>
+          <FlightHeader />
           <span className="quiet-header-status">{statusLabel}</span>
           <button className="spine-settings-close" type="button" aria-label="Close settings" onClick={onToggleSettings}>
             <Cross2Icon width={20} height={20} aria-hidden="true" />

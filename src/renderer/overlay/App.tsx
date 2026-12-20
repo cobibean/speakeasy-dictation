@@ -19,10 +19,13 @@ import { createCaptureId, createLatencyMark } from '../../shared/latency';
 import type { LatencyMark } from '../../shared/latency';
 import { DEFAULT_HOTKEY_ID } from '../../shared/hotkeys';
 import { DEFAULT_WIDGET_SIZE_ID, type WidgetSize } from '../../shared/widget-sizes';
-import { getQuietWidgetLayout } from '../../shared/quiet-widget-layout';
+import { getQuietWidgetLayout, SLIPSTREAM_LAYOUT } from '../../shared/quiet-widget-layout';
 import { DEFAULT_WIDGET_THEME_ID, type WidgetTheme } from '../../shared/widget-themes';
 import { getErrorStatusText, needsUserSignIn } from '../../shared/error-status';
-import { MAX_CAPTURE_DURATION_MS } from '../../shared/capture-policy';
+import { MAX_CAPTURE_DURATION_MS, STREAMING_PCM_MIME_TYPE } from '../../shared/capture-policy';
+import { startInkMeter } from './ink-meter';
+import { Slipstream } from './Slipstream';
+import { flightPhase, FLIGHT_FINISH_MS, type CaptureFlight } from './flight';
 import { createCaptureGate } from './capture-gate';
 import { createCaptureDeadline, type CaptureDeadline } from './capture-deadline';
 import {
@@ -120,13 +123,14 @@ export const createEmptyRuntimeState = (): SpeakeasyRuntimeState => ({
 
 const App = (): JSX.Element => {
   const [status, setStatus] = useState<OverlayStatus>('idle');
-  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [flight, setFlight] = useState<CaptureFlight | null>(null);
+  const signalRef = useRef({ level: 0, pitch: 0.5 });
+  const stopMeterRef = useRef<(() => void) | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [categoryRequest, setCategoryRequest] = useState<{ category: SettingsCategory }>();
   const [widgetForm, setWidgetForm] = useState<WidgetForm>('pill');
   const [apiKey, setApiKey] = useState('');
   const [productAuthEmail, setProductAuthEmail] = useState('');
-  const [showApiKey, setShowApiKey] = useState(false);
   const [dictationSounds, setDictationSounds] = useState(true);
   const [polishBeforePaste, setPolishBeforePaste] = useState(true);
   const [cleanupStrength, setCleanupStrength] = useState<CleanupStrength>('minimal');
@@ -155,7 +159,6 @@ const App = (): JSX.Element => {
   const captureIdRef = useRef<string | null>(null);
   const captureReleasedAtRef = useRef<number | null>(null);
   const latencyMarksRef = useRef<LatencyMark[]>([]);
-  const wasCircleBeforeCaptureRef = useRef(false);
   const captureGateRef = useRef(createCaptureGate());
   const captureDeadlineCallbackRef = useRef<() => void>(() => undefined);
   const captureDeadlineRef = useRef<CaptureDeadline | null>(null);
@@ -171,7 +174,7 @@ const App = (): JSX.Element => {
   const panelToggleRef = useRef<HTMLButtonElement | null>(null);
   const lastSettingsRef = useRef<SpeakeasySettings | null>(null);
 
-  const hasApiKey = apiKey.trim().length > 0;
+  const hasApiKey = initialApiKey.trim().length > 0;
   const isDirty =
     apiKey.trim() !== initialApiKey ||
     productAuthEmail.trim() !== initialProductAuthEmail ||
@@ -189,6 +192,16 @@ const App = (): JSX.Element => {
   const pasteRecovery = status === 'error' && runtimeState.diagnostics.lastErrorCode === 'paste-clipboard-only';
   const pasteRecoveryNotice = !needsSignIn && pasteRecovery && !pasteNoticeDismissed;
   const visibleStatus = needsSignIn ? 'error' : pasteRecovery && pasteNoticeDismissed ? 'idle' : status;
+  const phase = flightPhase(flight, visibleStatus, panelOpen);
+  const pointerSession = phase ? flight?.captureId : undefined;
+  useEffect(() => {
+    if (!flight?.delivered) return;
+    const timer = window.setTimeout(() => {
+      setFlight(current => current === flight ? null : current);
+    }, FLIGHT_FINISH_MS);
+    return () => window.clearTimeout(timer);
+  }, [flight]);
+
   const cleanupFallback = !needsSignIn && status === 'idle' && cleanupNoticeVisible && !!cleanupFallbackMessage(lastCleanupOutcome);
   // Diagnostics retain the result; the visible notice has an independent lifetime.
   // The pipeline clears the outcome before each request, including repeated fallbacks.
@@ -221,12 +234,20 @@ const App = (): JSX.Element => {
     captureDeadlineRef.current?.clear();
   };
 
+  const stopMeter = () => {
+    const stop = stopMeterRef.current;
+    stopMeterRef.current = null;
+    // The animation is optional and must never block recorder cleanup.
+    try { stop?.(); } catch { /* A closed audio context needs no further work. */ }
+    signalRef.current = { level: 0, pitch: 0.5 };
+  };
+
   const resetCapture = (mediaStream: MediaStream | null) => {
     clearCaptureDeadline();
+    stopMeter();
     streamingPcmRef.current?.cancel(); streamingPcmRef.current = null;
     stopTracks(mediaStream);
     streamRef.current = null;
-    setStream(null);
     recorderRef.current = null;
     chunksRef.current = [];
   };
@@ -306,6 +327,8 @@ const App = (): JSX.Element => {
   const startCapture = async (mainCaptureId?: string) => {
     const captureToken = captureGateRef.current.requestStart();
     if (captureToken === null) {
+      // Release the unused native paste target for this rejected hold.
+      if (mainCaptureId) window.speakeasy?.logCaptureEvent('canceled', mainCaptureId);
       window.speakeasy?.debugLog(
         `Capture start ignored while state=${captureGateRef.current.getState()}`
       );
@@ -320,9 +343,10 @@ const App = (): JSX.Element => {
 
     let pendingStream: MediaStream | null = null;
     try {
-      const wasCircleBeforeCapture = widgetForm === 'circle';
-      wasCircleBeforeCaptureRef.current = wasCircleBeforeCapture;
-      await ensurePill();
+      // Leave the saved widget form untouched, but still let a queued
+      // release cancel this generation before asking for the microphone.
+      await Promise.resolve();
+      if (!captureGateRef.current.isStarting(captureToken)) return;
       if (panelRef.current?.contains(document.activeElement)) {
         panelToggleRef.current?.focus();
       }
@@ -357,7 +381,6 @@ const App = (): JSX.Element => {
       captureReleasedAtRef.current = null;
       captureInterruptedRef.current = null;
       streamRef.current = nextStream;
-      setStream(nextStream);
       captureStartedAtRef.current = Date.now();
       window.speakeasy?.debugLog(
         `Capture media ready: tracks=${nextStream.getAudioTracks().length}`
@@ -365,7 +388,9 @@ const App = (): JSX.Element => {
 
       chunksRef.current = [];
       recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
+        // Hosted streaming already forwards PCM. Keep MediaRecorder lifecycle
+        // and recovery events, but never retain a second copy of that audio.
+        if (!streamingPcm && event.data.size > 0) {
           chunksRef.current.push(event.data);
         }
       };
@@ -374,6 +399,7 @@ const App = (): JSX.Element => {
       recorder.onstart = () => { if (recorder.state === 'recording') feedback.started(); };
       recorder.onstop = async () => {
         clearCaptureDeadline();
+        stopMeter();
         let streamError: unknown;
         if (captureInterruptedRef.current) streamingPcm?.cancel();
         else { try { await streamingPcm?.finish(); } catch (error) { streamError = error; streamingPcm?.cancel(); } }
@@ -385,19 +411,21 @@ const App = (): JSX.Element => {
           );
         }
 
-        const mimeType = recorder.mimeType || preferredMimeType || 'audio/webm';
+        const mimeType = streamingPcm ? STREAMING_PCM_MIME_TYPE : recorder.mimeType || preferredMimeType || 'audio/webm';
         const chunks = chunksRef.current;
         const blobStartedAtMs = performance.now();
-        const audioBlob = new Blob(chunks, { type: mimeType });
-        latencyMarksRef.current.push(
-          createLatencyMark('renderer.blob_construction', blobStartedAtMs, performance.now(), {
-            audioBytes: audioBlob.size,
-            chunkCount: chunks.length
-          })
-        );
+        const audioBlob = streamingPcm ? null : new Blob(chunks, { type: mimeType });
+        if (audioBlob) {
+          latencyMarksRef.current.push(
+            createLatencyMark('renderer.blob_construction', blobStartedAtMs, performance.now(), {
+              audioBytes: audioBlob.size,
+              chunkCount: chunks.length
+            })
+          );
+        }
         const durationMs = captureStartedAtRef.current ? Date.now() - captureStartedAtRef.current : 0;
         window.speakeasy?.debugLog(
-          `Capture stopped: durationMs=${durationMs} audioBytes=${audioBlob.size} chunks=${chunks.length}`
+          `Capture stopped: durationMs=${durationMs} streaming=${!!streamingPcm} audioBytes=${audioBlob?.size ?? 0} chunks=${chunks.length}`
         );
         window.speakeasy?.logCaptureEvent('stopped', captureIdRef.current);
         chunksRef.current = [];
@@ -418,16 +446,12 @@ const App = (): JSX.Element => {
           void window.speakeasy?.reportMicrophoneStatus(
             recoveryStatus === 'microphone-unavailable' ? 'unavailable' : 'unknown'
           );
-          if (recoveryStatus === 'idle' && wasCircleBeforeCaptureRef.current) {
-            wasCircleBeforeCaptureRef.current = false;
-            await persistWidgetForm('circle');
-          } else {
-            wasCircleBeforeCaptureRef.current = false;
-          }
+          setFlight(null);
           return;
         }
 
-        if (!audioBlob.size || !window.speakeasy) {
+        if (audioBlob?.size === 0 || !window.speakeasy) {
+          window.speakeasy?.logCaptureEvent('canceled', captureIdRef.current);
           window.speakeasy?.debugLog('Capture produced no audio bytes');
           setStatus('idle');
           captureStartedAtRef.current = null;
@@ -436,28 +460,26 @@ const App = (): JSX.Element => {
           captureReleasedAtRef.current = null;
           latencyMarksRef.current = [];
           captureGateRef.current.endProcessing();
-          if (wasCircleBeforeCaptureRef.current) {
-            wasCircleBeforeCaptureRef.current = false;
-            void persistWidgetForm('circle');
-          }
+          setFlight(null);
           return;
         }
 
         setStatus('transcribing');
 
-        let completedSuccessfully = false;
         try {
           if (streamError) throw streamError;
           const arrayBufferStartedAtMs = performance.now();
-          const audioBuffer = await audioBlob.arrayBuffer();
-          latencyMarksRef.current.push(
-            createLatencyMark('renderer.array_buffer', arrayBufferStartedAtMs, performance.now(), {
-              audioBytes: audioBuffer.byteLength
-            })
-          );
+          const audioBuffer = audioBlob ? await audioBlob.arrayBuffer() : new ArrayBuffer(0);
+          if (audioBlob) {
+            latencyMarksRef.current.push(
+              createLatencyMark('renderer.array_buffer', arrayBufferStartedAtMs, performance.now(), {
+                audioBytes: audioBuffer.byteLength
+              })
+            );
+          }
 
           const captureId = captureIdRef.current ?? createCaptureId();
-          await window.speakeasy.processAudioCapture({
+          const delivered = await window.speakeasy.processAudioCapture({
             streaming: !!streamingPcm,
             audioBuffer,
             mimeType,
@@ -465,9 +487,11 @@ const App = (): JSX.Element => {
             captureId,
             clientLatencyMarks: latencyMarksRef.current
           });
-          completedSuccessfully = true;
+          setFlight(delivered ? { captureId, delivered: true } : null);
           setStatus('idle');
         } catch (error) {
+          window.speakeasy?.logCaptureEvent('failed', captureIdRef.current);
+          setFlight(null);
           console.error('Failed to process captured audio:', error);
           setStatus('error');
         } finally {
@@ -477,10 +501,6 @@ const App = (): JSX.Element => {
           captureIdRef.current = null;
           captureReleasedAtRef.current = null;
           latencyMarksRef.current = [];
-          if (completedSuccessfully && wasCircleBeforeCaptureRef.current) {
-            wasCircleBeforeCaptureRef.current = false;
-            await persistWidgetForm('circle');
-          }
         }
       };
 
@@ -493,6 +513,8 @@ const App = (): JSX.Element => {
           return;
         }
         window.speakeasy?.logCaptureEvent('failed', captureIdRef.current, 'microphone-unavailable');
+        stopMeter();
+        setFlight(null);
         captureInterruptedRef.current = 'microphone-unavailable';
         captureReleasedAtRef.current = performance.now();
         clearCaptureDeadline();
@@ -509,7 +531,19 @@ const App = (): JSX.Element => {
       recorder.onerror = () => interruptCapture('recorder-error');
       recorder.start(RECORDER_TIMESLICE_MS);
       recorderRef.current = recorder;
+      setFlight({ captureId: currentCaptureId, delivered: false });
       setStatus('listening');
+      if (lastSettingsRef.current?.widgetTheme !== 'high-contrast') {
+        try {
+          stopMeterRef.current = startInkMeter(nextStream, sample => {
+            if (recorderRef.current === recorder && captureGateRef.current.getState() === 'recording') {
+              signalRef.current = sample;
+            }
+          }, streamingPcm?.meterSource);
+        } catch {
+          // Visual feedback can fall back to a steady plane without losing dictation.
+        }
+      }
       window.speakeasy?.logCaptureEvent('listening', captureIdRef.current);
       if (captureRequestedAtRef.current !== null) {
         latencyMarksRef.current.push(
@@ -538,6 +572,7 @@ const App = (): JSX.Element => {
         return;
       }
       resetCapture(pendingStream);
+      setFlight(null);
       window.speakeasy?.logCaptureEvent('failed', captureIdRef.current, error instanceof DOMException && error.name === 'NotAllowedError' ? 'microphone-denied' : 'microphone-unavailable');
       console.error('Failed to start audio capture:', error);
       window.speakeasy?.debugLog(
@@ -569,7 +604,10 @@ const App = (): JSX.Element => {
     const stopAction = captureGateRef.current.requestStop();
     const recorder = recorderRef.current;
     if (stopAction === 'cancel-start') {
+      setFlight(null);
       window.speakeasy?.debugLog('Capture release canceled pending microphone start');
+      window.speakeasy?.logCaptureEvent('canceled', captureIdRef.current);
+      resetCapture(streamRef.current);
       setStatus('idle');
       captureRequestedAtRef.current = null;
       captureIdRef.current = null;
@@ -582,6 +620,7 @@ const App = (): JSX.Element => {
       recorder &&
       recorder.state !== 'inactive'
     ) {
+      stopMeter();
       const releasedAtMs = performance.now();
       captureReleasedAtRef.current = releasedAtMs;
       setStatus('transcribing');
@@ -602,6 +641,12 @@ const App = (): JSX.Element => {
     );
   };
 
+  useEffect(() => {
+    if (saveStatus !== 'saved') return;
+    const timer = window.setTimeout(() => setSaveStatus('idle'), 1200);
+    return () => window.clearTimeout(timer);
+  }, [saveStatus]);
+
   const saveSettings = async () => {
     if (!window.speakeasy) {
       return;
@@ -609,22 +654,21 @@ const App = (): JSX.Element => {
 
     setSaveStatus('saving');
     try {
-    const trimmedApiKey = apiKey.trim();
-    const trimmedProductAuthEmail = productAuthEmail.trim().toLowerCase();
-    if (runtimeState.capabilities.byoApiKey) {
-      await window.speakeasy.setSettings('groqApiKey', trimmedApiKey);
-    }
-    await window.speakeasy.setSettings('productAuthEmail', trimmedProductAuthEmail);
-    await window.speakeasy.setSettings('polishBeforePaste', polishBeforePaste);
-    await window.speakeasy.setSettings('cleanupStrength', cleanupStrength);
-    await window.speakeasy.setSettings('widgetOpacity', widgetOpacity);
-    setInitialApiKey(trimmedApiKey);
-    setInitialProductAuthEmail(trimmedProductAuthEmail);
-    setInitialPolishBeforePaste(polishBeforePaste);
-    setInitialCleanupStrength(cleanupStrength);
-    setInitialWidgetOpacity(widgetOpacity);
-    setSaveStatus('saved');
-    window.setTimeout(() => setSaveStatus('idle'), 1200);
+      const trimmedApiKey = apiKey.trim();
+      const trimmedProductAuthEmail = productAuthEmail.trim().toLowerCase();
+      if (runtimeState.capabilities.byoApiKey) {
+        await window.speakeasy.setSettings('groqApiKey', trimmedApiKey);
+      }
+      await window.speakeasy.setSettings('productAuthEmail', trimmedProductAuthEmail);
+      await window.speakeasy.setSettings('polishBeforePaste', polishBeforePaste);
+      await window.speakeasy.setSettings('cleanupStrength', cleanupStrength);
+      await window.speakeasy.setSettings('widgetOpacity', widgetOpacity);
+      setInitialApiKey(trimmedApiKey);
+      setInitialProductAuthEmail(trimmedProductAuthEmail);
+      setInitialPolishBeforePaste(polishBeforePaste);
+      setInitialCleanupStrength(cleanupStrength);
+      setInitialWidgetOpacity(widgetOpacity);
+      setSaveStatus('saved');
     } catch (error) {
       setSaveStatus('error');
       throw error;
@@ -656,37 +700,36 @@ const App = (): JSX.Element => {
     await window.speakeasy?.checkForUpdates();
   };
 
-  const focusPanelStart = (category?: SettingsCategory) => {
-    window.requestAnimationFrame(() => {
+  // Wait for the requested panel to be mounted. The OSS capability can
+  // arrive after an early open request, when the input first becomes available.
+  useLayoutEffect(() => {
+    if (!panelOpen) return;
+    const category = categoryRequest?.category;
+    const frame = window.requestAnimationFrame(() => {
       const panelContent = panelRef.current?.querySelector<HTMLElement>('.hud-panel-content');
+      const keyField = category === 'account'
+        ? panelContent?.querySelector<HTMLInputElement>('#speakeasy-groq-api-key:enabled')
+        : null;
+      const first = keyField?.getClientRects().length ? keyField : panelContent?.querySelector<HTMLElement>(
+        category ? `[data-settings-category="${category}"]` : 'input, select, button, summary, a[href]'
+      );
+      first?.focus({ preventScroll: true });
       panelContent?.scrollTo({ top: 0 });
-      panelRef.current
-        ?.querySelector<HTMLElement>(category ? `[data-settings-category="${category}"]` : 'input, select, button, summary, a[href]')
-        ?.focus({ preventScroll: true });
-      if (panelContent) {
-        panelContent.scrollTop = 0;
-      }
     });
-  };
+    return () => window.cancelAnimationFrame(frame);
+  }, [panelOpen, categoryRequest, runtimeState.capabilities.byoApiKey]);
 
   const togglePanel = async () => {
     await ensurePill();
-    setPanelOpen((value) => {
-      const next = !value;
-      if (next) {
-        focusPanelStart();
-      } else {
-        panelToggleRef.current?.focus({ preventScroll: true });
-      }
-      return next;
-    });
+    setCategoryRequest(undefined);
+    if (panelOpen) panelToggleRef.current?.focus({ preventScroll: true });
+    setPanelOpen(value => !value);
   };
 
   const openSignIn = async () => {
     await ensurePill();
     setCategoryRequest({ category: 'account' });
     setPanelOpen(true);
-    focusPanelStart('account');
   };
 
   useEffect(() => {
@@ -716,7 +759,10 @@ const App = (): JSX.Element => {
       if (stopAction === 'ignore') {
         return;
       }
+      stopMeter();
+      setFlight(null);
       window.speakeasy?.debugLog(`Capture lifecycle recovery: ${reason}`);
+      window.speakeasy?.logCaptureEvent('canceled', captureIdRef.current);
       void window.speakeasy?.reportMicrophoneStatus('unknown');
       if (
         stopAction === 'stop-recording' &&
@@ -724,16 +770,13 @@ const App = (): JSX.Element => {
         recorder.state !== 'inactive'
       ) {
         captureInterruptedRef.current = 'idle';
+        setStatus('idle');
         captureReleasedAtRef.current = performance.now();
         stopRecorderWithFinalData(recorder);
         return;
       }
       if (stopAction === 'cancel-start') {
         resetCapture(streamRef.current);
-        if (wasCircleBeforeCaptureRef.current) {
-          wasCircleBeforeCaptureRef.current = false;
-          void persistWidgetForm('circle');
-        }
       }
       setStatus('idle');
     });
@@ -751,10 +794,9 @@ const App = (): JSX.Element => {
     });
 
     const unsubPanel = window.speakeasy.onOpenPanel((category) => {
-      if (category) setCategoryRequest({ category });
+      setCategoryRequest(category ? { category } : undefined);
       void ensurePill().then(() => {
         setPanelOpen(true);
-        focusPanelStart(category);
       });
     });
 
@@ -778,8 +820,12 @@ const App = (): JSX.Element => {
     applyAppTheme(widgetTheme);
   }, [widgetTheme]);
 
-  useEffect(() => {
-    if (!window.speakeasy) {
+  useLayoutEffect(() => {
+    if (!window.speakeasy) return;
+    if (pointerSession) {
+      void window.speakeasy.setOverlayLayout({
+        ...SLIPSTREAM_LAYOUT, pointerSession, interactiveRegions: []
+      });
       return;
     }
 
@@ -801,7 +847,7 @@ const App = (): JSX.Element => {
       window.removeEventListener('resize', reportLayout);
       window.removeEventListener('animationend', reportLayout);
     };
-  }, [layout, visibleStatus, cleanupFallback, pasteRecoveryNotice, attachment.bookmarkOffset?.x, attachment.bookmarkOffset?.y, attachment.railReversed]);
+  }, [pointerSession, layout, visibleStatus, cleanupFallback, pasteRecoveryNotice, attachment.bookmarkOffset?.x, attachment.bookmarkOffset?.y, attachment.railReversed]);
 
   useEffect(() => {
     const handleDeviceChange = () => {
@@ -817,6 +863,7 @@ const App = (): JSX.Element => {
 
     return () => {
       navigator.mediaDevices?.removeEventListener?.('devicechange', handleDeviceChange);
+      stopMeter();
       clearCaptureDeadline();
       if (recorderRef.current?.state && recorderRef.current.state !== 'inactive') {
         recorderRef.current.stop();
@@ -861,12 +908,22 @@ const App = (): JSX.Element => {
 
   const statusLabel = getStatusText();
 
-  return (
-    <div className="hud-root" data-widget-size={widgetSize}>
-      <div className="hud-sr-only" role="status" aria-live="polite" aria-atomic="true">
-        speakeasy. status: {statusLabel}
-      </div>
-      <div className="hud-stage">
+  const renderSurface = (): JSX.Element => {
+    if (phase && pointerSession) {
+      const highContrast = widgetTheme === 'high-contrast';
+      return (
+        <div className="slipstream-flight" data-phase={phase} key={pointerSession}>
+          <div style={{ opacity: highContrast ? 1 : widgetOpacity / 100 }}>
+            <Slipstream phase={phase} signal={signalRef} reducedMotion={highContrast} />
+          </div>
+          {phase === 'processing' && (
+            <span className="slipstream-progress" aria-hidden="true">{statusLabel}</span>
+          )}
+        </div>
+      );
+    }
+
+    return (
         <CursorSpine
           edge={attachment.edge}
           bookmarkOffset={attachment.bookmarkOffset}
@@ -889,7 +946,6 @@ const App = (): JSX.Element => {
               categoryRequest={categoryRequest}
               apiKey={apiKey}
               productAuthEmail={productAuthEmail}
-              showApiKey={showApiKey}
               hasApiKey={hasApiKey}
               dictationSounds={dictationSounds}
               onDictationSoundsChange={async enabled => { await window.speakeasy?.setSettings('dictationSounds', enabled); }}
@@ -906,7 +962,6 @@ const App = (): JSX.Element => {
               authBusy={authBusy}
               onApiKeyChange={setApiKey}
               onProductAuthEmailChange={setProductAuthEmail}
-              onToggleApiKeyVisibility={() => setShowApiKey((value) => !value)}
               onPolishBeforePasteChange={setPolishBeforePaste}
               onCleanupStrengthChange={setCleanupStrength}
               onHotkeyChange={persistHotkey}
@@ -923,7 +978,15 @@ const App = (): JSX.Element => {
             />
           </div>
         </CursorSpine>
+    );
+  };
+
+  return (
+    <div className="hud-root" data-widget-size={widgetSize}>
+      <div className="hud-sr-only" role="status" aria-live="polite" aria-atomic="true">
+        speakeasy. status: {statusLabel}
       </div>
+      <div className="hud-stage">{renderSurface()}</div>
     </div>
   );
 };

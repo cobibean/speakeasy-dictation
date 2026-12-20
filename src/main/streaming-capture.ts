@@ -24,6 +24,7 @@ export function beginStreamingCapture(captureId: string): boolean {
   supportLog('capture.operation', { captureId, operationId, stage: 'streaming' });
   return true;
 }
+export function hasStreamingCapture(captureId: string): boolean { return captures.has(captureId); }
 export function appendStreamingCapture(captureId: string, chunk: ArrayBuffer): boolean { return captures.get(captureId)?.append(chunk) ?? false; }
 export function cancelStreamingCapture(captureId: string): void { captures.get(captureId)?.cancel(); captures.delete(captureId); }
 export function cancelAllStreamingCaptures(): void { for (const id of captures.keys()) cancelStreamingCapture(id); }

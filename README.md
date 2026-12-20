@@ -1,8 +1,12 @@
 # Speakeasy dictation — open-source voice typing for Mac
 
-Talk to your AI coding agent. Hold a key, speak, release — speakeasy. types into
-Cursor, Claude Code, Codex, Slack and other ordinary editable text fields. Bring
-your own Groq key for free, or use the hosted version for $5/month.
+Hold Right Option, speak, and release. speakeasy. transcribes your words and
+pastes them into the field where you started. Use it to dictate a prompt in
+your editor, answer a message, or write a paragraph without switching apps.
+
+Build from source with your own Groq key. Audio goes to Groq for transcription.
+Optional cleanup sends the transcript to Groq, too. You can turn cleanup off
+and keep the original wording.
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![macOS 14+ Apple Silicon](https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-black.svg)](https://speakeasywords.com)
@@ -11,24 +15,12 @@ your own Groq key for free, or use the hosted version for $5/month.
 
 ## Install
 
-### Hosted app (no API key, 5 free dictations/week)
-
-Download the signed, notarized DMG for Apple Silicon (macOS 14+):
-[Speakeasy-latest-arm64.dmg](https://em6oteyjbpj4ttnm.public.blob.vercel-storage.com/releases/Speakeasy-latest-arm64.dmg).
-
-Homebrew installation is not available yet. Use the DMG download above.
-
-Sign in with your email — no API key needed. The Free plan includes 5
-successful dictations per week plus unlimited free Practice; Standard is
-$5/month for 12 hours and Pro is $9/month for 30 hours. The hosted app
-checks for updates; choose **Update and restart** to install an available update.
-
-### Free, bring your own Groq key
+### Build with your own Groq key
 
 Clone [cobibean/speakeasy-dictation](https://github.com/cobibean/speakeasy-dictation)
-and build it locally. Paste your own
-[Groq](https://groq.com) API key into **Settings → Account & billing → Groq API
-key**. You pay Groq directly for usage — no speakeasy. account required.
+and build it locally. Open **Settings → Groq API key**, paste your own
+[Groq](https://groq.com) key and choose **Save changes**. You pay Groq directly
+for usage. You can use this build without a speakeasy. account.
 
 Follow [the source setup guide](SOURCE-SETUP.md) for prerequisites, a clean
 shell, Groq key setup, permissions and troubleshooting. Use Node **24.18.0**
@@ -51,6 +43,18 @@ accessibility permissions when asked.
 This repository provides a local source build. A packaged BYOK installer is a
 separate future deliverable.
 
+### Hosted app (no API key, 5 free dictations/week)
+
+Download the signed, notarized DMG for Apple Silicon (macOS 14+):
+[Speakeasy-latest-arm64.dmg](https://em6oteyjbpj4ttnm.public.blob.vercel-storage.com/releases/Speakeasy-latest-arm64.dmg).
+
+Homebrew installation is not available yet. Use the DMG download above.
+
+Sign in with your email — no API key needed. The Free plan includes 5
+successful dictations per week plus unlimited free Practice; Standard is
+$5/month for 12 hours and Pro is $9/month for 30 hours. The hosted app
+checks for updates; choose **Update and restart** to install an available update.
+
 ## Hosted vs. bring-your-own-key
 
 | | Hosted | Bring your own key |
@@ -64,6 +68,11 @@ separate future deliverable.
 
 ## How it works
 
+- Click the paper plane at the edge of your screen to open settings. Choose
+  **Dictation** to change the hold key or **Appearance** to customize the widget.
+- When you start dictating, a small paper plane appears near your pointer.
+  Its trail responds to your voice in real time. This effect, called
+  **Slipstream**, runs on your Mac using the same microphone stream as dictation.
 - Hold **Right Option** (configurable), speak, release. speakeasy. transcribes
   with Groq Whisper Large v3 Turbo and types the result into the active text
   field in this source-built BYOK edition. Hosted streaming uses Deepgram instead. Internet is required; recordings are up to 5 minutes; English.
