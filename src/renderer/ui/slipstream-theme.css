@@ -13,7 +13,7 @@
   --flight-body: "Manrope", system-ui, sans-serif;
 }
 
-:root[data-widget-theme]:not([data-widget-theme="paper-ink"]) {
+:root:where([data-widget-theme]:not([data-widget-theme="paper-ink"])) {
   --flight-ink: var(--theme-text);
   --flight-paper: var(--theme-surface);
   --flight-wash: var(--theme-selected);
@@ -25,7 +25,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-widget-theme]) {
+  :root:where(:not([data-widget-theme])) {
     --flight-ink: #fff4dc;
     --flight-sky: #9cd9ff;
     --flight-red: #ffa287;
@@ -35,13 +35,6 @@
     --flight-muted: #c3d4dc;
     --flight-rule: #516678;
   }
-}
-
-.paper-plane {
-  display: block;
-  flex-shrink: 0;
-  overflow: visible;
-  forced-color-adjust: none;
 }
 
 @media (forced-colors: active) {
@@ -55,6 +48,16 @@
     --flight-muted: CanvasText;
     --flight-rule: CanvasText;
   }
+}
+
+/* Match the actual system canvas when it overrides the chosen theme. */
+@media (forced-colors: active) and (prefers-color-scheme: light) {
+  html[data-theme-tone] .spine-settings-brand .brand-on-light { display: block; }
+  html[data-theme-tone] .spine-settings-brand .brand-on-dark { display: none; }
+}
+@media (forced-colors: active) and (prefers-color-scheme: dark) {
+  html[data-theme-tone] .spine-settings-brand .brand-on-light { display: none; }
+  html[data-theme-tone] .spine-settings-brand .brand-on-dark { display: block; }
 }
 
 :is(.cursor-spine-widget, .settings-header) .spine-settings-brand > img {
@@ -87,12 +90,6 @@
 
 .spine-header-plane {
   display: block;
-  width: 39px;
-  height: 29px;
   flex: none;
-}
-
-html[data-theme-tone="dark"] .spine-header-plane path[stroke] {
-  stroke: #88b6cc;
-  stroke-width: 1.1;
+  forced-color-adjust: none;
 }

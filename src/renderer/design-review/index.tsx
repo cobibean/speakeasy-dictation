@@ -1,15 +1,21 @@
 import { workflowPresetSettings } from '../../shared/workflow-presets';
-import { useLayoutEffect, useMemo } from 'react';
+import { useLayoutEffect, useMemo, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import Overlay, { createEmptyRuntimeState } from '../overlay/App';
-import { Slipstream } from '../overlay/Slipstream';
+import { PixelSprite } from '../ui/PixelSprite';
 import { FLIGHT_FINISH_MS } from '../overlay/flight';
-import { SLIPSTREAM_LAYOUT } from '../../shared/quiet-widget-layout';
+import { FLIGHT_OUT_MS, FLIGHT_BACK_MS, SLIPSTREAM_LAYOUT } from '../../shared/quiet-widget-layout';
+import { useReducedMotion } from '../ui/use-reduced-motion';
 import { applyAppTheme } from '../ui/app-theme';
 import { getPlatformSetupSteps } from '../onboarding/platform-steps';
 import type { OverlayStatus, SettingsCategory, SpeakeasyAPI, SpeakeasySettings, WidgetEdge } from '../../shared/types';
 import { normalizeWidgetThemeId, WIDGET_THEME_OPTIONS } from '../../shared/widget-themes';
-import { isWidgetSizeId, WIDGET_SIZE_OPTIONS } from '../../shared/widget-sizes';
+import { isWidgetSizeId } from '../../shared/widget-sizes';
+import { resolveWidgetPreferences } from '../../shared/types';
+import {
+  DEFAULT_WIDGET_ANIMATION, DEFAULT_WIDGET_SCALE, MAX_WIDGET_SCALE, MIN_WIDGET_SCALE,
+  WIDGET_ANIMATIONS, WIDGET_SCALE_STEP
+} from '../../shared/widget-animations';
 import { measureRenderedContrast } from './contrast';
 
 // This entry is bundled only for mac-staging and runs without Electron preload.
@@ -65,6 +71,7 @@ const opacity = Number(query.get('opacity') ?? 90);
 let settings: SpeakeasySettings = {
   dictationSounds: true, groqApiKey: '', productAuthEmail: 'alex@example.com', polishBeforePaste: true,
   cleanupStrength: 'minimal', hotkey: 'right-option', widgetForm: 'pill',
+  ...resolveWidgetPreferences(query.get('animation'), Number(query.get('scale')), size),
   widgetSize: isWidgetSizeId(size) ? size : 'small', widgetTheme: normalizeWidgetThemeId(query.get('theme')),
   showWidgetOverFullScreenApps: true,
   widgetOpacity: Number.isFinite(opacity) ? Math.min(100, Math.max(35, opacity)) : 90, widgetPosition: { x: 0, y: 0 }
@@ -100,6 +107,11 @@ window.speakeasy = new Proxy({
   setSettings: async (key: keyof SpeakeasySettings, value: never) => {
     if ((document.getElementById('fail-save') as HTMLInputElement)?.checked) throw Error('Simulated save failure');
     settings = { ...settings, [key]: value };
+    if (key === 'widgetAnimation' || key === 'widgetScale') {
+      const params = new URLSearchParams(location.search);
+      params.set(key === 'widgetAnimation' ? 'animation' : 'scale', String(value));
+      history.replaceState({}, '', '?' + params);
+    }
     listeners.forEach(fn => fn({ ...settings }));
   },
   applyWorkflowPreset: async (id: string) => {
@@ -161,6 +173,12 @@ function SampleFlight({ status }: { status: 'listening' | 'transcribing' | 'poli
     };
   }, []);
   const contrast = settings.widgetTheme === 'high-contrast';
+  const reducedMotion = useReducedMotion() || contrast;
+  const artStyle = {
+    '--dock-x': '0px', '--dock-y': '0px',
+    '--out-duration': FLIGHT_OUT_MS + 'ms', '--back-duration': FLIGHT_BACK_MS + 'ms',
+    opacity: contrast ? 1 : settings.widgetOpacity / 100
+  } as CSSProperties;
   const phase = status === 'listening' ? 'hold' : status === 'done' ? 'done' : 'processing';
   useLayoutEffect(() => {
     sizeRoot(SLIPSTREAM_LAYOUT);
@@ -173,9 +191,10 @@ function SampleFlight({ status }: { status: 'listening' | 'transcribing' | 'poli
   return (
     <div className="hud-root" data-widget-size={settings.widgetSize}>
       <div className="hud-stage">
-        <div className="slipstream-flight" data-phase={phase}>
-          <div style={{ opacity: contrast ? 1 : settings.widgetOpacity / 100 }}>
-            <Slipstream phase={phase} signal={signal} reducedMotion={contrast} />
+        <div className="slipstream-flight" data-phase={phase} data-returning={phase !== 'hold'} data-reduced={reducedMotion}>
+          <div className="pixel-flight-art" style={artStyle}>
+            <PixelSprite pose={phase} animation={settings.widgetAnimation ?? DEFAULT_WIDGET_ANIMATION}
+              scale={1.5 * (settings.widgetScale ?? DEFAULT_WIDGET_SCALE) / 100} signal={signal} reducedMotion={reducedMotion} />
           </div>
           {phase === 'processing' && <span className="slipstream-progress">{status === 'polishing' ? 'Polishing' : 'Transcribing'}</span>}
         </div>
@@ -251,6 +270,14 @@ inspect.onclick = async () => {
 };
 tools.querySelector('header')!.append(inspect);
 picker('Surface', 'surface', [['settings', 'Settings'], ['widget', 'Widget'], ['onboarding', 'Onboarding'], ['practice', 'Practice']], surface);
+if (surface !== 'settings') {
+  picker('Animation', 'animation', WIDGET_ANIMATIONS.map(x => [x.id, x.name]), settings.widgetAnimation ?? DEFAULT_WIDGET_ANIMATION);
+  const scales = Array.from({ length: 1 + (MAX_WIDGET_SCALE - MIN_WIDGET_SCALE) / WIDGET_SCALE_STEP }, (_, index) => {
+    const scale = MIN_WIDGET_SCALE + WIDGET_SCALE_STEP * index;
+    return [String(scale), scale + '%'];
+  });
+  picker('Size', 'scale', scales, String(settings.widgetScale));
+}
 if (onboarding) {
   const steps = ['Welcome', 'Account', 'Privacy', 'Microphone', 'Accessibility', 'Shortcut',
     'Test shortcut', 'Practice guide', 'Practice', 'Plan', 'Ready'];
@@ -290,7 +317,6 @@ if (onboarding) {
   }
   picker('Account', 'auth', [['in', 'Signed in'], ['out', 'Signed out']], query.get('auth') ?? 'in');
   picker('Theme', 'theme', WIDGET_THEME_OPTIONS.map(x => [x.id, x.label]), settings.widgetTheme);
-  picker('Size', 'size', WIDGET_SIZE_OPTIONS.map(x => [x.id, x.label]), settings.widgetSize);
   await import('../overlay/styles.css');
   showStatus(status);
 }
@@ -302,8 +328,7 @@ if (embedded && parent !== window && document.documentElement) {
   let lastReport = '';
   const report = () => {
     const root = document.querySelector<HTMLElement>('.hud-root');
-    const trigger = document.querySelector<HTMLElement>('.spine-settings-trigger');
-    if (!root || !trigger) return;
+    if (!root) return;
     const css = getComputedStyle(root);
     const color = (selector: string, property: 'color' | 'backgroundColor') => {
       const element = document.querySelector(selector);
@@ -311,14 +336,14 @@ if (embedded && parent !== window && document.documentElement) {
     };
     const data = {
       type: 'speakeasy-theme-report', theme: document.documentElement.dataset.widgetTheme,
-      background: getComputedStyle(trigger).backgroundColor, foreground: getComputedStyle(trigger).color,
+      background: css.getPropertyValue('--theme-surface').trim(), foreground: css.getPropertyValue('--theme-text').trim(),
       accent: css.getPropertyValue('--spine-widget-accent').trim(),
       bookmark: color('.spine-bookmark', 'backgroundColor'),
       settingsBackground: color('.spine-settings-sheet', 'backgroundColor'),
       settingsText: color('.quiet-settings', 'color'),
       captionBackground: color('.spine-status-label', 'backgroundColor'),
       captionText: color('.spine-status-label', 'color'),
-      statusText: document.querySelector('.spine-status-label')?.textContent,
+      statusText: document.querySelector('.spine-status-label')?.textContent || status,
       pip: color('.spine-state-pip', 'backgroundColor'),
       status: document.querySelector('.cursor-spine-widget')?.getAttribute('data-status'),
       contrast: measureRenderedContrast()

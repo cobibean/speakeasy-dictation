@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import { WIDGET_THEME_OPTIONS, isWidgetThemeId, type WidgetTheme } from '../../shared/widget-themes';
+import { WIDGET_ANIMATIONS, DEFAULT_WIDGET_ANIMATION, MAX_WIDGET_SCALE } from '../../shared/widget-animations';
+import { getQuietWidgetLayout } from '../../shared/quiet-widget-layout';
 import './lab.css';
 import type { ContrastCheck } from '../design-review/contrast';
 
@@ -11,6 +13,8 @@ type ThemeReport = {
   contrast: ContrastCheck[];
 };
 const initial = new URLSearchParams(location.search);
+// Size changes made inside the inspector must also fit at the largest setting.
+const inspectorLayout = getQuietWidgetLayout('left', 'small', true, MAX_WIDGET_SCALE);
 function hex(value: string) {
   const rgb = value.match(/^rgb\((\d+), (\d+), (\d+)\)$/);
   return rgb ? '#' + rgb.slice(1).map(x => Number(x).toString(16).padStart(2, '0')).join('') : value;
@@ -31,7 +35,8 @@ function Contrast({ checks }: { checks?: ContrastCheck[] }) {
 }
 function App() {
   const [status, setStatus] = useState(initial.get('status') ?? 'listening');
-  const [size, setSize] = useState('medium');
+  const [scale, setScale] = useState('100');
+  const [animation, setAnimation] = useState<string>(DEFAULT_WIDGET_ANIMATION);
   const [edge, setEdge] = useState('right');
   const [opacity, setOpacity] = useState('90');
   const [backdrop, setBackdrop] = useState('light');
@@ -47,7 +52,7 @@ function App() {
   useEffect(() => {
     const element = settingsViewport.current;
     if (!element) return;
-    const resize = new ResizeObserver(() => setSettingsScale(Math.min(1, element.clientWidth / 764)));
+    const resize = new ResizeObserver(() => setSettingsScale(Math.min(1, element.clientWidth / inspectorLayout.width)));
     resize.observe(element);
     return () => resize.disconnect();
   }, []);
@@ -65,7 +70,7 @@ function App() {
   }, []);
   function url(theme: WidgetTheme, surface = 'widget') {
     return '/design-review/index.html?' + new URLSearchParams({
-      embed: '1', surface, theme, size, edge: surface === 'settings' ? 'left' : edge,
+      embed: '1', surface, theme, scale, animation, edge: surface === 'settings' ? 'left' : edge,
       status: surface === 'settings' || status === 'fallback' ? 'idle' : status === 'manual-paste' ? 'error' : status,
       error: status === 'manual-paste' ? 'paste-clipboard-only' : 'none',
       opacity, backdrop, category: 'appearance', fallback: status === 'fallback' ? '1' : '0', revision: surface === 'settings' ? String(revision) : '0'
@@ -84,32 +89,33 @@ function App() {
       <label>Widget state<select value={status} onChange={e => { setReports({}); setStatus(e.target.value); }}>
         {['idle', 'listening', 'transcribing', 'polishing', 'microphone-denied', 'microphone-unavailable', 'error', 'fallback', 'manual-paste'].map(x => <option key={x} value={x}>{x === 'fallback' ? 'Cleanup fallback' : x === 'manual-paste' ? 'Manual paste' : x}</option>)}
       </select></label>
-      <label>Size<select value={size} onChange={e => setSize(e.target.value)}>{['small', 'medium', 'large'].map(x => <option key={x}>{x}</option>)}</select></label>
+      <label>Animation<select value={animation} onChange={e => setAnimation(e.target.value)}>{WIDGET_ANIMATIONS.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+      <label>Size<select value={scale} onChange={e => setScale(e.target.value)}>{['50', '75', '100', '125', '150', '175', '200'].map(x => <option key={x} value={x}>{x}%</option>)}</select></label>
       <label>Edge<select value={edge} onChange={e => setEdge(e.target.value)}>{['right', 'left', 'top'].map(x => <option key={x}>{x}</option>)}</select></label>
       <label>Opacity<select value={opacity} onChange={e => setOpacity(e.target.value)}>{['35', '60', '90', '100'].map(x => <option key={x} value={x}>{x}%</option>)}</select></label>
       <label>Desktop background<select value={backdrop} onChange={e => setBackdrop(e.target.value)}><option value="light">Light</option><option value="dark">Dark</option></select></label>
       <button onClick={() => inspector.current?.scrollIntoView({ behavior: 'smooth' })}>Open settings inspector ↓</button>
     </section>
-    <p className="method">Palettes come from the shared theme catalog. Rendered colors and contrast are measured from each mounted widget. The translucent rail blends with the desktop; symbols and status dots keep opaque backing. High contrast stays opaque.</p>
+    <p className="method">Palettes come from the shared theme catalog. Rendered colors and contrast are measured from each mounted widget. Contrast checks cover labels. Compare the transparent pixel art on both light and dark desktops. High contrast stays opaque.</p>
     <nav className="theme-jumps" aria-label="Jump to theme">{WIDGET_THEME_OPTIONS.map(theme => <a key={theme.id} href={`#theme-${theme.id}`}>{theme.label}</a>)}</nav>
-    <div className="theme-grid" ref={gallery} style={{ '--frame-height': edge === 'top' ? '160px' : size === 'large' ? '560px' : '380px' } as CSSProperties}>
+    <div className="theme-grid" ref={gallery} style={{ '--frame-height': edge === 'top' ? '160px' : '380px' } as CSSProperties}>
       {WIDGET_THEME_OPTIONS.map((theme, index) => {
         const report = reports[theme.id];
         return <article key={theme.id} id={`theme-${theme.id}`} className="theme-card">
           <div className="card-heading"><h2><small>{String(index + 1).padStart(2, '0')}</small>{theme.label}</h2><button onClick={() => inspect(theme.id)}>Inspect {theme.label}</button></div>
           <div className="palette-block"><h3>Shared palette · {theme.description}</h3><Palette colors={theme.swatches} labels={['Body', 'Symbol', 'Signal']} /></div>
           <iframe title={`${theme.label} widget`} src={url(theme.id)} inert sandbox="allow-scripts allow-same-origin" allow="microphone 'none'; camera 'none'" />
-          <div className="palette-block"><h3>Rendered widget · base colors</h3>{report ? <><Palette colors={[report.background, report.foreground, report.accent]} labels={['Body', 'Symbol', 'Signal']} /><p className="observed-state">Observed: {report.statusText}</p><Contrast checks={report.contrast} /></> : <p role="status">Reading renderer…</p>}</div>
+          <div className="palette-block"><h3>Rendered theme · base colors</h3>{report ? <><Palette colors={[report.background, report.foreground, report.accent]} labels={['Surface', 'Text', 'Signal']} /><p className="observed-state">Observed: {report.statusText}</p><Contrast checks={report.contrast} /></> : <p role="status">Reading renderer…</p>}</div>
         </article>;
       })}
     </div>
     <section ref={inspector} className="inspector">
       <div className="inspector-heading"><div><p className="eyebrow">Same renderer / real controls / in-memory saves</p><h2>Settings + widget</h2></div>
         <label>Inspect theme<select value={selected} onChange={e => inspect(e.target.value as WidgetTheme)}>{WIDGET_THEME_OPTIONS.map(x => <option key={x.id} value={x.id}>{x.label}</option>)}</select></label></div>
-      <p>Use Appearance below to switch themes. Watch the bookmark at the left edge and the settings surface together. Save feedback is the app’s actual UI; stored changes last only in this frame.</p>
-      <p className="method">Native layout: 764 × 600 · preview scale: {Math.round(settingsScale * 100)}%</p>
-      <div ref={settingsViewport} className="settings-scroll" style={{ height: 600 * settingsScale }}><iframe ref={settingsFrame} style={{ transform: `scale(${settingsScale})` }} title="Interactive settings and widget" src={url(seed, 'settings')} sandbox="allow-scripts allow-same-origin" allow="microphone 'none'; camera 'none'" /></div>
-      <div className="readout" aria-live="polite"><strong>Selected: {selected}</strong><span>Widget body: <code>{settingsReport ? hex(settingsReport.background) : '…'}</code></span><span>Settings surface: <code>{settingsReport?.settingsBackground ? hex(settingsReport.settingsBackground) : '…'}</code></span><span>Settings text: <code>{settingsReport?.settingsText ? hex(settingsReport.settingsText) : '…'}</code></span></div>
+      <p>Use Appearance below to switch themes. Check the plane at the left edge and the settings surface together. Save feedback is the app’s actual UI; stored changes last only in this frame.</p>
+      <p className="method">Settings preview scale {Math.round(settingsScale * 100)}%</p>
+      <div ref={settingsViewport} className="settings-scroll" style={{ height: inspectorLayout.height * settingsScale }}><iframe ref={settingsFrame} style={{ width: inspectorLayout.width, height: inspectorLayout.height, transform: `scale(${settingsScale})` }} title="Interactive settings and widget" src={url(seed, 'settings')} sandbox="allow-scripts allow-same-origin" allow="microphone 'none'; camera 'none'" /></div>
+      <div className="readout" aria-live="polite"><strong>Selected: {selected}</strong><span>Theme surface <code>{settingsReport ? hex(settingsReport.background) : '…'}</code></span><span>Settings surface: <code>{settingsReport?.settingsBackground ? hex(settingsReport.settingsBackground) : '…'}</code></span><span>Settings text: <code>{settingsReport?.settingsText ? hex(settingsReport.settingsText) : '…'}</code></span></div>
       <Contrast checks={settingsReport?.contrast} />
     </section>
     <footer>Browser preview verifies colors, layout, and fixture interactions. Native window behavior, recording, service calls, and persistence in the installed app require separate app verification.</footer>

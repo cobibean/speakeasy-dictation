@@ -14,6 +14,13 @@ import type {
   ProductSupportSubmission
 } from './product-api.js';
 import type { SetupBootstrapResult } from './setup-bootstrap.js';
+import {
+  DEFAULT_WIDGET_ANIMATION,
+  isWidgetAnimation,
+  isWidgetScale,
+  legacyWidgetScale,
+  type WidgetAnimation
+} from './widget-animations.js';
 import { isWidgetSizeId, type WidgetSize } from './widget-sizes.js';
 import { isWidgetThemeId, type WidgetTheme } from './widget-themes.js';
 
@@ -185,12 +192,20 @@ export interface SpeakeasySettings {
   cleanupStrength: CleanupStrength;
   widgetForm: WidgetForm;
   widgetSize: WidgetSize;
+  widgetAnimation?: WidgetAnimation;
+  widgetScale?: number;
   widgetTheme: WidgetTheme;
   widgetOpacity: number;
   showWidgetOverFullScreenApps: boolean;
   widgetPosition: WidgetPosition;
   productAuthEmail: string;
 }
+
+/** Resolve older installations and malformed local values before exposing them to the renderer. */
+export const resolveWidgetPreferences = (animation: unknown, scale: unknown, size: unknown) => ({
+  widgetAnimation: isWidgetAnimation(animation) ? animation : DEFAULT_WIDGET_ANIMATION,
+  widgetScale: isWidgetScale(scale) ? scale : legacyWidgetScale(size)
+});
 
 /**
  * Keys the renderer is allowed to write via the SETTINGS_SET IPC channel.
@@ -208,6 +223,8 @@ export const ALLOWED_SETTINGS_KEYS = [
   'cleanupStrength',
   'widgetForm',
   'widgetSize',
+  'widgetAnimation',
+  'widgetScale',
   'widgetTheme',
   'widgetOpacity',
   'showWidgetOverFullScreenApps',
@@ -246,6 +263,10 @@ export const isValidSettingValue = (key: AllowedSettingKey, value: unknown): boo
       return typeof value === 'string' && WIDGET_FORMS.includes(value as WidgetForm);
     case 'widgetSize':
       return isWidgetSizeId(value);
+    case 'widgetAnimation':
+      return isWidgetAnimation(value);
+    case 'widgetScale':
+      return isWidgetScale(value);
     case 'widgetTheme':
       return isWidgetThemeId(value);
     case 'widgetOpacity':
@@ -267,6 +288,9 @@ export interface OverlayLayoutPayload {
   height: number;
   /** One capture's transient pointer placement. Omit to restore the edge widget. */
   pointerSession?: string;
+  /** Keep the same session while the noninteractive window returns to its dock. */
+  pointerReturning?: boolean;
+  reducedMotion?: boolean;
   bookmark?: { width: number; height: number };
   interactiveRegions?: Array<{ x: number; y: number; width: number; height: number }>;
 }
@@ -277,6 +301,8 @@ export interface OverlayAttachment {
   edge: WidgetEdge;
   offset: number;
   bookmarkOffset?: WidgetPosition;
+  /** Shift from the flight artwork's center to the dock trigger inside a clamped window. */
+  flightOffset?: WidgetPosition;
   railReversed?: boolean;
 }
 

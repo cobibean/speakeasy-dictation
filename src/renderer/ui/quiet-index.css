@@ -207,11 +207,7 @@ html[data-theme-tone="dark"] .brand-on-dark { display: block; }
 .quiet-settings .hud-theme-button { position: relative; padding: 8px; gap: 7px; }
 .theme-selected-mark { position: absolute; top: 6px; left: 6px; width: 20px; height: 20px; padding: 2px; border-radius: 50%; background: var(--theme-action); color: var(--theme-action-text); }
 .theme-mini { position: relative; display: block; width: 100%; height: 56px; overflow: hidden; border-radius: 4px; background: var(--mini-surface); border: 1px solid color-mix(in srgb, var(--mini-text) 30%, var(--mini-surface)); }
-.theme-mini-bookmark { position: absolute; right: 0; top: 0; width: 22px; height: 38px; border-radius: 0 0 0 5px; background: var(--mini-widget); }
-.theme-mini-symbol { position: absolute; inset: 6px 2px auto; width: 18px; height: 12px; }
-.theme-mini-pip { position: absolute; width: 4px; height: 4px; right: 9px; bottom: 5px; border-radius: 50%; background: var(--mini-signal); }
-.theme-mini-rail { position: absolute; right: 0; top: 38px; width: 7px; bottom: 0; background: var(--mini-widget); display: grid; place-items: center; padding: 2px; }
-.theme-mini-rail i { width: 3px; height: 1px; background: var(--mini-signal); }
+.theme-mini-symbol { position: absolute; inset: 0 2px 0 auto; margin-block: auto; pointer-events: none; }
 .theme-mini-lines { position: absolute; left: 14px; top: 22px; right: 40px; display: grid; gap: 5px; }
 .theme-mini-lines i { height: 2px; background: var(--mini-text); opacity: .35; }
 .theme-mini-lines i:last-child { width: 65%; }

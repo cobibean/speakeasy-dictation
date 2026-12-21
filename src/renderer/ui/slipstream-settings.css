@@ -190,16 +190,121 @@
 .slipstream-settings.quiet-settings .settings-appearance .hud-field:not(:last-child) { border-bottom: 1px solid var(--soft-rule); }
 .slipstream-settings.quiet-settings .hud-opacity-heading output { color: var(--flight-sky); white-space: nowrap; flex-shrink: 0; }
 .slipstream-settings.quiet-settings .hud-opacity-control { accent-color: var(--flight-sky); margin: -5px 0; }
-.slipstream-settings.quiet-settings .settings-size {
-  grid-template-columns: minmax(120px,1fr) 62%;
+.settings-theme-link {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 44px;
+  border-radius: 8px;
+  margin-block: -6px;
+  color: var(--flight-sky);
+  font: 710 13px var(--flight-body);
+}
+.settings-theme-link::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  margin-right: 16px;
+  border-radius: 50%;
+  background: var(--theme-widget);
+  box-shadow: 7px 0 var(--theme-symbol), 7px 0 0 1px var(--flight-rule), 14px 0 var(--theme-signal);
+}
+.settings-theme-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.settings-picker {
+  display: grid;
+  gap: 12px;
+  border-bottom: 1px solid var(--soft-rule);
+  padding-bottom: 16px;
+}
+.settings-picker-preview {
+  display: grid;
+  grid-template-columns: minmax(214px, 53%) minmax(0, 1fr);
+  background: var(--flight-wash);
+  border-radius: 12px;
   align-items: center;
 }
-.slipstream-settings.quiet-settings .hud-size-group { padding: 3px; gap: 2px; border-radius: 10px; background: var(--flight-wash); }
-.slipstream-settings.quiet-settings .hud-size-button { color: var(--flight-ink); border-radius: 7px; }
-.slipstream-settings.quiet-settings .hud-size-button.is-selected {
+.slipstream-settings.quiet-settings .settings-picker-replay,
+.slipstream-settings.quiet-settings .settings-picker-replay:disabled {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 84px;
+  padding: 0 8px 0 4px;
+  gap: 6px;
+  height: 100%;
+  color: var(--flight-sky);
+  font: 670 12px/1.45 var(--flight-body);
+  text-align: left;
+  border-radius: 12px 0 0 12px;
+  background: transparent;
+}
+.slipstream-settings.quiet-settings .settings-picker-replay:disabled { cursor: default; }
+.settings-picker-replay strong {
+  display: block;
+  font: 560 21px/1.1 var(--flight-title);
+  color: var(--flight-ink);
+  margin-bottom: 3px;
+  letter-spacing: -.025em;
+}
+.settings-picker-replay > span:last-child svg { display: inline-block; width: 13px; height: 13px; vertical-align: -2px; }
+.settings-picker-replay:hover:enabled { background: color-mix(in srgb, var(--flight-sky) 9%, transparent); }
+.settings-picker-sprite { display: grid; place-items: center; flex: none; width: 120px; }
+.settings-picker-scale {
+  border-left: 1px solid var(--flight-rule);
+  margin-block: 9px;
+  padding-inline: 18px;
+}
+.slipstream-settings.quiet-settings .settings-picker-scale .hud-opacity-control { display: block; margin: 0; }
+.slipstream-settings.quiet-settings .settings-picker-scale .hud-opacity-control:focus-visible {
+  outline-offset: 0;
+  border-radius: 8px;
+}
+.settings-picker-grid {
+  --columns: 4;
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: 7px;
+}
+.settings-picker-option {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 2px;
+  min-height: 57px;
+  position: relative;
+  border: 1px solid var(--flight-rule);
+  border-radius: 9px;
+  padding: 4px;
+  color: var(--flight-ink);
+  font: 620 12px/1.3 var(--flight-body);
+  cursor: pointer;
+  text-align: center;
+}
+.settings-picker-option input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.settings-picker-option:has(input:checked) {
+  background: var(--flight-wash);
+  border-color: var(--flight-sky);
+  box-shadow: 0 0 0 1px var(--flight-sky);
+  font-weight: 760;
+}
+.settings-picker-option:hover { border-color: var(--flight-sky); }
+.settings-picker-option:has(input:focus-visible) { outline: 2px solid var(--flight-sky); outline-offset: 2px; }
+.settings-picker-check {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  border-radius: 50%;
+  pointer-events: none;
   background: var(--flight-ink);
   color: var(--flight-paper);
-  border-color: var(--flight-ink);
 }
 .slipstream-settings.quiet-settings .hud-theme-grid { margin-top: 6px; gap: 9px; }
 .slipstream-settings.quiet-settings .hud-theme-button {
@@ -307,6 +412,15 @@
 }
 
 /* Respond to the actual panel, independent of screen edge and widget size. */
+@container folio (min-height: 280px) {
+  .settings-picker-preview {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    box-shadow: 0 0 0 6px var(--flight-paper);
+  }
+  .settings-picker-option input { scroll-margin-top: 90px; }
+}
 @container folio (max-height: 414px) {
   .settings-landscape .settings-hills { display: none; }
   .settings-reminder { padding: 16px 4px; }
@@ -326,9 +440,12 @@
   .slipstream-settings.quiet-settings .hud-section { padding-inline: 16px; }
   .slipstream-settings.quiet-settings .hud-quit-button { margin-inline: 16px; }
 }
+@container fields (max-width: 500px) {
+  .settings-picker-scale { padding-inline: 10px; }
+  .settings-picker-replay strong { font-size: 18px; }
+}
 @container fields (max-width: 420px) {
   .slipstream-settings.quiet-settings .quiet-dictation > .hud-field,
-  .slipstream-settings.quiet-settings .settings-size,
   .slipstream-settings.quiet-settings .settings-plan,
   .slipstream-settings.quiet-settings .hud-diagnostics-grid,
   .settings-ledger { grid-template-columns: 1fr; }
@@ -337,6 +454,17 @@
   .slipstream-settings.quiet-settings .hud-theme-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .slipstream-settings.quiet-settings .hud-section-header,
   .slipstream-settings.quiet-settings .hud-section-summary { flex-wrap: wrap; }
+  .settings-picker-replay strong { font-size: 17px; }
+  .settings-picker-option { padding-inline: 2px; letter-spacing: -.012em; }
+  .slipstream-settings.quiet-settings .settings-picker-scale .hud-control-title,
+  .slipstream-settings.quiet-settings .settings-picker-scale output { font-size: 12.5px; }
+}
+@container fields (max-width: 388px) {
+  .settings-picker-grid { --columns: 2; }
+  .settings-picker-preview { position: static; grid-template-columns: 1fr; }
+  .settings-picker-option input { scroll-margin-top: 0; }
+  .settings-picker-scale { border: 0; margin: 0; }
+  .slipstream-settings.quiet-settings .settings-picker-replay { justify-content: center; border-radius: 12px; }
 }
 
 @media (forced-colors: active) {
@@ -345,6 +473,10 @@
   .slipstream-settings.quiet-settings .hud-switch { border: 1px solid CanvasText; }
   .slipstream-settings.quiet-settings .hud-switch .hud-switch-thumb { background-color: CanvasText !important; }
   .slipstream-settings.quiet-settings :focus-visible { outline: 3px dashed Highlight; }
+  .settings-picker-option:has(input:focus-visible) { outline: 2px dashed Highlight; }
+  .settings-picker-option:has(input:checked) { border-color: Highlight; }
+  .settings-picker-check { forced-color-adjust: none; color: HighlightText; background: Highlight; }
+  .settings-theme-link::before { display: none; }
   .settings-hills { display: none; }
   .settings-reminder { padding-bottom: 28px; }
 }

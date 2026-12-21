@@ -10,7 +10,7 @@ import type {
 } from '../../shared/types';
 import { DEFAULT_HOTKEY_ID } from '../../shared/hotkeys';
 import { EMPTY_DICTATION_STATS } from '../../shared/dictation-stats';
-import { DEFAULT_WIDGET_SIZE_ID, type WidgetSize } from '../../shared/widget-sizes';
+import { useWidgetAppearance } from '../ui/use-widget-appearance';
 import { DEFAULT_WIDGET_THEME_ID, type WidgetTheme } from '../../shared/widget-themes';
 
 const createEmptyRuntimeState = (): SpeakeasyRuntimeState => ({
@@ -94,7 +94,7 @@ const App = (): JSX.Element => {
   const [polishBeforePaste, setPolishBeforePaste] = useState(true);
   const [cleanupStrength, setCleanupStrength] = useState<CleanupStrength>('minimal');
   const [hotkey, setHotkey] = useState(DEFAULT_HOTKEY_ID);
-  const [widgetSize, setWidgetSize] = useState<WidgetSize>(DEFAULT_WIDGET_SIZE_ID);
+  const { widgetAnimation, widgetScale, syncAppearance, persistWidgetAnimation, persistWidgetScale } = useWidgetAppearance();
   const [widgetTheme, setWidgetTheme] = useState<WidgetTheme>(DEFAULT_WIDGET_THEME_ID);
   const [showWidgetOverFullScreenApps, setShowWidgetOverFullScreenApps] = useState(true);
   const [widgetOpacity, setWidgetOpacity] = useState(90);
@@ -123,7 +123,7 @@ const App = (): JSX.Element => {
     setShowWidgetOverFullScreenApps(settings.showWidgetOverFullScreenApps ?? true);
     setDictationSounds(settings.dictationSounds ?? true);
     setHotkey(settings.hotkey);
-    setWidgetSize(settings.widgetSize ?? DEFAULT_WIDGET_SIZE_ID);
+    syncAppearance(settings);
     setWidgetTheme(settings.widgetTheme ?? DEFAULT_WIDGET_THEME_ID);
     setWidgetOpacity(value => reconcileSettingDraft(value, previous?.widgetOpacity, settings.widgetOpacity ?? 90));
     setInitialWidgetOpacity(settings.widgetOpacity ?? 90);
@@ -222,20 +222,9 @@ const App = (): JSX.Element => {
     catch (error) { setWidgetTheme(previousTheme); throw error; }
   };
 
-  const persistWidgetSize = async (nextSize: WidgetSize) => {
-    const previousSize = widgetSize;
-    setWidgetSize(nextSize);
-    try { await window.speakeasy?.setSettings('widgetSize', nextSize); }
-    catch (error) { setWidgetSize(previousSize); throw error; }
-  };
-
   useLayoutEffect(() => {
     applyAppTheme(widgetTheme);
   }, [widgetTheme]);
-
-  useEffect(() => {
-    document.documentElement.dataset.widgetSize = widgetSize;
-  }, [widgetSize]);
 
   const requestMagicLink = async () => {
     if (!window.speakeasy) {
@@ -266,7 +255,7 @@ const App = (): JSX.Element => {
     <div className="settings-root">
       <div className="settings-shell">
         <header className="settings-header">
-          <FlightHeader />
+          <FlightHeader animation={widgetAnimation} />
           <h1>Settings</h1>
         </header>
 
@@ -279,7 +268,8 @@ const App = (): JSX.Element => {
           polishBeforePaste={polishBeforePaste}
           cleanupStrength={cleanupStrength}
           hotkey={hotkey}
-          widgetSize={widgetSize}
+          widgetAnimation={widgetAnimation}
+          widgetScale={widgetScale}
           widgetTheme={widgetTheme}
           widgetOpacity={widgetOpacity}
           showWidgetOverFullScreenApps={showWidgetOverFullScreenApps}
@@ -292,7 +282,8 @@ const App = (): JSX.Element => {
           onPolishBeforePasteChange={setPolishBeforePaste}
           onCleanupStrengthChange={setCleanupStrength}
           onHotkeyChange={persistHotkey}
-          onWidgetSizeChange={persistWidgetSize}
+          onWidgetAnimationChange={persistWidgetAnimation}
+          onWidgetScaleChange={persistWidgetScale}
           onWidgetThemeChange={persistWidgetTheme}
           onWidgetOpacityChange={setWidgetOpacity}
           onFullScreenVisibilityChange={persistFullScreenVisibility}

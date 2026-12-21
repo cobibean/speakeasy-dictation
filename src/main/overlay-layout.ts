@@ -56,17 +56,37 @@ export const fitOverlayToWorkArea = (
 
 const clampUnit = (value: number): number => Math.min(1, Math.max(0, value));
 
+// The bottom 20px are the caption. Align the sprite, not the window center.
+const flightCenter = { x: SLIPSTREAM_LAYOUT.width / 2, y: (SLIPSTREAM_LAYOUT.height - 20) / 2 };
+
+const fitFlight = (position: WidgetPosition, area: WorkArea): WorkArea => {
+  const { width, height } = SLIPSTREAM_LAYOUT;
+  const fitted = fitOverlayToWorkArea(position, width, height, area, { top: 0, right: 0, bottom: 0, left: 0 });
+  return { ...fitted.position, width: fitted.width, height: fitted.height };
+};
+
 // Electron's screen points and work areas are already in device-independent
 // pixels. Flip beside the pointer before clamping, including above-left displays.
 export const getPointerOverlayBounds = (point: WidgetPosition, area: WorkArea): WorkArea => {
-  const { width, height } = SLIPSTREAM_LAYOUT;
-  const right = point.x + 13;
-  const below = point.y + 16;
-  const fitted = fitOverlayToWorkArea({
-    x: right + width + 4 <= area.x + area.width ? right : point.x - width - 13,
-    y: below + height <= area.y + area.height ? below : point.y - height - 16
-  }, width, height, area, { top: 0, right: 0, bottom: 0, left: 0 });
-  return { ...fitted.position, width: fitted.width, height: fitted.height };
+  const x = point.x - flightCenter.x;
+  const y = point.y - flightCenter.y;
+  return fitFlight({
+    x: x + 42 + SLIPSTREAM_LAYOUT.width <= area.x + area.width ? x + 42 : x - 42,
+    y: y + 32 + SLIPSTREAM_LAYOUT.height <= area.y + area.height ? y + 32 : y - 32
+  }, area);
+};
+
+// One compact arch in desktop coordinates. Don't clamp every frame to the
+// destination display: the launch may be on a different monitor.
+export const getFlightFrame = (from: WorkArea, to: WorkArea, progress: number, top: number): WorkArea => {
+  const t = clampUnit(progress);
+  const eased = t * t * (3 - 2 * t);
+  const lift = Math.min(52, Math.abs(to.x - from.x) * 0.12) * 4 * eased * (1 - eased);
+  return {
+    ...to,
+    x: Math.round(from.x + (to.x - from.x) * eased),
+    y: Math.round(Math.max(top, from.y + (to.y - from.y) * eased - lift))
+  };
 };
 
 const TRAVEL_GUTTER = 8;
@@ -156,9 +176,19 @@ export const getAnchoredOverlayLayout = (
   };
   const fitted = fitOverlayToWorkArea(position, width, height, workArea,
     { top: 0, right: 0, bottom: 0, left: 0 });
+  // The square trigger precedes the drag grip even on a reversed rail. Keep
+  // the full caption on-screen and let the renderer bridge the final few pixels.
+  const radius = Math.min(bookmark.width, bookmark.height) / 2;
+  const origin = {
+    x: Math.round(anchor.x + radius - flightCenter.x),
+    y: Math.round(anchor.y + radius - flightCenter.y)
+  };
+  const flightBounds = fitFlight(origin, workArea);
   return {
     ...fitted,
     bookmarkOffset: { x: anchor.x - fitted.position.x, y: anchor.y - fitted.position.y },
+    flightBounds,
+    flightOffset: { x: origin.x - flightBounds.x, y: origin.y - flightBounds.y },
     railReversed
   };
 };

@@ -128,7 +128,6 @@ h2 { font-size: clamp(26px,2.8vw,36px); }
 @media (prefers-color-scheme: dark) {
   .brand-lockup img:first-child { display: none; }
   .brand-lockup .brand-reverse { display: block; }
-  .flight-plane path[stroke] { stroke: #88b6cc; stroke-width: 1.1; }
 }
 .setup-label, .mode-label { padding-left: 16px; border-left: 1px solid var(--flight-rule); color: var(--flight-muted); font-size: 12px; font-weight: 670; white-space: nowrap; }
 .mode-label[data-mode="recovery"] { color: var(--flight-red); }
@@ -166,7 +165,9 @@ h2 { font-size: clamp(26px,2.8vw,36px); }
 .lede { max-width: 37ch; color: var(--flight-muted); font-size: clamp(15px,1.47vw,18px); line-height: 1.62; margin-top: 18px; }
 .flight-path { position: relative; width: min(96%,385px); margin: auto 0; color: var(--flight-sky); }
 .flight-path svg:first-child { display: block; width: 100%; }
-.flight-plane { position: absolute; top: 1%; right: 1%; width: 28%; transform: rotate(-13deg); filter: drop-shadow(0 5px 2px #163e5c18); }
+.flight-plane { position: absolute; top: 0; left: 66.6%; width: 33.3%; }
+.flight-plane canvas { width: 100% !important; height: auto !important; image-rendering: pixelated; }
+.flight-plane canvas, .edge-bookmark canvas, .practice-signal canvas { forced-color-adjust: none; }
 .flight-path svg:first-child path:first-child { stroke-dasharray: 1; animation: trace-route 720ms var(--ease); }
 @keyframes trace-route { from { stroke-dashoffset: 1; } }
 .quiet-copy-footer { display: flex; justify-content: space-between; border-top: 1px solid var(--flight-rule); padding-top: 4px; }
@@ -300,9 +301,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--flight-sky); }
 .help-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
 
 /* The front of the letter pairs a spoken correction with its finished line. */
-.flight-plane { height: auto; transition: transform 260ms var(--ease); }
-[data-status="listening"] .flight-plane { transform: translate(4%, -10%) rotate(-18deg); }
-:is([data-status="transcribing"],[data-status="polishing"]) .flight-plane { transform: translate(5%, 0) rotate(-7deg); }
 .spoken-example > p:last-child { color: var(--flight-muted); font: 520 clamp(25px,2.5vw,36px)/1.2 Caveat,cursive; margin: 10px 0 23px; }
 .spoken-example s { position: relative; text-decoration: none; }
 .spoken-example s::after {
@@ -399,17 +397,14 @@ input:focus, select:focus, textarea:focus { border-color: var(--flight-sky); }
 .mini-app span { width: 68%; height: 2px; background: var(--flight-rule); }
 .mini-app span:nth-child(2) { width: 95%; }
 .mini-app span:nth-child(3) { width: 45%; }
-.edge-bookmark { display: grid; place-items: center; position: absolute; top: 27%; right: 0; width: 25px; height: 53px; border-radius: 6px 0 0 6px; background: #183858; }
-.edge-bookmark svg { width: 21px; }
+.edge-bookmark { position: absolute; top: 30%; right: -2px; }
 .verification-proof, .practice-gesture, .gesture-cue { display: flex; align-items: center; gap: 16px; }
 .verification-proof > div:last-child { flex: 1.9; }
 .verification-line { flex: 1; height: 2px; background: var(--flight-rule); }
 .verification-line span { display: block; width: 12%; height: 100%; background: var(--flight-sky); transition: width 240ms var(--ease); }
 [data-state="held"] .verification-line span { width: 68%; }
 [data-state="verified"] .verification-line span { width: 100%; }
-.practice-signal { flex: 1; }
-.setup-waveform svg { display: block; width: 100%; height: 70px; }
-.setup-waveform path { fill: none; stroke: var(--flight-sky); stroke-width: 2.3; stroke-linecap: round; }
+.practice-signal { flex: 1; display: grid; place-items: center; min-width: 0; height: 70px; }
 .cursor-resolution { font: 490 48px/1 var(--flight-title); letter-spacing: -6px; }
 .cursor-resolution i { color: var(--flight-red); }
 .gesture-cue { margin-top: 20px; }
@@ -508,6 +503,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--flight-sky); }
   .quiet-copy { padding: 20px 0 0; }
   .quiet-copy-footer { margin-top: 14px; }
   .flight-path { display: none; }
+  .gesture-cue { padding-right: 72px; min-height: 54px; }
+  .gesture-cue + .flight-path { display: block; margin: -49px 0 0 auto; width: 70px; height: 49px; }
+  .gesture-cue + .flight-path svg { display: none; }
+  .gesture-cue + .flight-path .flight-plane { inset: 0; width: 100%; }
   .practice-steps, .three-beat { gap: 8px; }
   .verification-proof { gap: 8px; }
 }

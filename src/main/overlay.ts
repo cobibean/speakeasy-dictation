@@ -5,12 +5,13 @@ import { getRendererUrl, getPreloadPath } from './renderer-paths.js';
 import { IPC_CHANNELS } from '../shared/ipc-channels.js';
 import { getStore } from './store.js';
 import type { OverlayAttachment, OverlayLayoutPayload, OverlayStatus, WidgetPosition } from '../shared/types.js';
-import { getQuietWidgetLayout, SLIPSTREAM_LAYOUT } from '../shared/quiet-widget-layout.js';
+import { FLIGHT_BACK_MS, FLIGHT_OUT_MS, getQuietWidgetLayout, SLIPSTREAM_LAYOUT } from '../shared/quiet-widget-layout.js';
 import { isCaptureId } from '../shared/latency.js';
 import {
   getAttachmentForPoint,
   getAttachmentForPosition,
   getAnchoredOverlayLayout,
+  getFlightFrame,
   getOverlayMoveSettleDelay,
   getPointerOverlayBounds
 } from './overlay-layout.js';
@@ -28,18 +29,22 @@ let currentAttachment: OverlayAttachment = { edge: 'right', offset: 0.42 };
 let interactiveRegions: HitRect[] | null = null;
 let pointerHeld = false;
 let ignoringMouse = false;
+let localHitTesting = false;
 
 type PointerSnapshot = { session: string; point: WidgetPosition };
 type PointerPlacement = PointerSnapshot & {
   homeDisplayId: number;
   homeBounds: Rectangle;
   wasFocusable: boolean;
+  returning: boolean;
 };
 
 // Key-down precedes permission checks and recorder startup. Don't move the
 // widget until the renderer actually accepts that capture.
 let pendingPointer: PointerSnapshot | null = null;
 let placement: PointerPlacement | null = null;
+let lastRestoredSession: string | null = null;
+let flightTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const rememberOverlayPointer = (session: string): void => {
   pendingPointer = { session, point: screen.getCursorScreenPoint() };
@@ -65,6 +70,21 @@ const updateMouseHitTest = (): void => {
   setOverlayMousePassthrough(ignore);
 };
 
+// On a Mac without the global hold hook, use only movement forwarded to this
+// window. Otherwise a trigger left click-through at launch cannot be reopened.
+const handleLocalMove = (_event: Electron.Event, mouse: Electron.MouseInputEvent): void => {
+  if (mouse.type === 'mouseMove' && !mouse.modifiers?.includes('leftbuttondown')) updateMouseHitTest();
+};
+
+export const setOverlayLocalHitTesting = (enabled: boolean): void => {
+  if (localHitTesting === enabled) return;
+  localHitTesting = enabled;
+  const contents = overlayWindow?.webContents;
+  if (!contents || contents.isDestroyed()) return;
+  if (enabled) contents.on('before-mouse-event', handleLocalMove);
+  else contents.off('before-mouse-event', handleLocalMove);
+};
+
 const handleGlobalMouseDown = (): void => {
   if (placement || !overlayWindow?.isVisible() || interactiveRegions === null) return;
   pointerHeld = !shouldIgnoreOverlayMouse(
@@ -83,11 +103,14 @@ const getInitialBounds = (): { width: number; height: number; x: number; y: numb
   const display = screen.getDisplayNearestPoint(storedPosition);
   const widgetSize = store.get('widgetSize') ?? 'small';
   currentAttachment = getAttachmentForPoint(storedPosition, display.workArea);
-  const layout = getQuietWidgetLayout(currentAttachment.edge, widgetSize, false);
+  const layout = getQuietWidgetLayout(currentAttachment.edge, widgetSize, false, store.get('widgetScale'));
   // Stored positions refer to the visible bookmark, not its transparent canvas.
   currentAttachment = getAttachmentForPosition(storedPosition, layout.bookmark.width, layout.bookmark.height, display.workArea, currentAttachment.edge);
   const fitted = getAnchoredOverlayLayout(currentAttachment, layout, display.workArea);
-  currentAttachment = { ...currentAttachment, bookmarkOffset: fitted.bookmarkOffset, railReversed: fitted.railReversed };
+  currentAttachment = {
+    ...currentAttachment, bookmarkOffset: fitted.bookmarkOffset,
+    flightOffset: fitted.flightOffset, railReversed: fitted.railReversed
+  };
   currentVisualLayout = layout;
 
   return {
@@ -114,25 +137,67 @@ const applyBounds = (window: BrowserWindow, bounds: Rectangle): void => {
   }
 };
 
+const cancelFlight = (): void => {
+  if (flightTimer !== null) clearTimeout(flightTimer);
+  flightTimer = null;
+};
+
+const homeDisplay = (flight: PointerPlacement) =>
+  screen.getAllDisplays().find(d => d.id === flight.homeDisplayId)
+    ?? screen.getDisplayMatching(flight.homeBounds);
+
+const moveFlight = (window: BrowserWindow, flight: PointerPlacement, origin: 'dock' | 'current' | 'snap'): void => {
+  cancelFlight();
+  if (!currentVisualLayout) return;
+  const home = homeDisplay(flight).workArea;
+  const dock = getAnchoredOverlayLayout(currentAttachment, currentVisualLayout, home).flightBounds;
+  const area = screen.getDisplayNearestPoint(flight.point).workArea;
+  const destination = flight.returning ? dock : getPointerOverlayBounds(flight.point, area);
+  const from = origin === 'dock' ? dock : window.getBounds();
+  if (origin === 'snap' || sameBounds(from, destination)) {
+    applyBounds(window, destination);
+    return;
+  }
+
+  // Commit the new aspect ratio once. Only translate during the flight. An
+  // interrupt starts at the actual native position, even between displays.
+  applyBounds(window, from);
+  const top = Math.min(home.y, area.y, from.y);
+  const duration = flight.returning ? FLIGHT_BACK_MS : FLIGHT_OUT_MS;
+  const start = performance.now();
+  const step = () => {
+    flightTimer = null;
+    if (placement !== flight || window.isDestroyed()) return;
+    const elapsed = performance.now() - start;
+    if (elapsed >= duration) {
+      applyBounds(window, destination);
+      return;
+    }
+    applyBounds(window, getFlightFrame(from, destination, elapsed / duration, top));
+    flightTimer = setTimeout(step, Math.min(16, Math.ceil(duration - elapsed)));
+  };
+  flightTimer = setTimeout(step, 16);
+};
+
 const applyCurrentLayout = (returning?: PointerPlacement): void => {
   if (!overlayWindow || !currentVisualLayout) {
     return;
   }
 
   if (placement) {
-    const { point } = placement;
-    applyBounds(overlayWindow, getPointerOverlayBounds(point, screen.getDisplayNearestPoint(point).workArea));
+    // A display changed while flying. Drop the stale path and refit now.
+    moveFlight(overlayWindow, placement, 'snap');
     return;
   }
 
   const display = returning
-    ? screen.getAllDisplays().find(d => d.id === returning.homeDisplayId)
-      ?? screen.getDisplayMatching(returning.homeBounds)
+    ? homeDisplay(returning)
     : screen.getDisplayMatching(overlayWindow.getBounds());
   const workArea = display.workArea;
   const fitted = getAnchoredOverlayLayout(currentAttachment, currentVisualLayout, workArea);
   currentAttachment = {
-    ...currentAttachment, bookmarkOffset: fitted.bookmarkOffset, railReversed: fitted.railReversed
+    ...currentAttachment, bookmarkOffset: fitted.bookmarkOffset,
+    flightOffset: fitted.flightOffset, railReversed: fitted.railReversed
   };
   const bookmarkPosition = {
     x: fitted.position.x + fitted.bookmarkOffset.x,
@@ -158,31 +223,46 @@ const applyCurrentLayout = (returning?: PointerPlacement): void => {
   }
 };
 
-const parkByPointer = (window: BrowserWindow, session: string): void => {
-  if (placement?.session === session) return;
-  const point = pendingPointer?.session === session
-    ? pendingPointer.point
-    : screen.getCursorScreenPoint();
-  if (pendingPointer?.session === session) clearPendingOverlayPointer();
+const placeFlight = (window: BrowserWindow, session: string, returning: boolean, reducedMotion: boolean): void => {
+  if (placement?.session === session) {
+    // Renderer updates (including processing → done) cannot restart a leg
+    // or turn a returning flight back toward the pointer.
+    if (returning && !placement.returning) {
+      placement = { ...placement, returning: true };
+      moveFlight(window, placement, reducedMotion ? 'snap' : 'current');
+    } else if (reducedMotion && flightTimer !== null) {
+      moveFlight(window, placement, 'snap');
+    }
+    return;
+  }
+  // A late result must never reopen a flight or displace a newer hold. An
+  // accepted capture without a snapshot can still launch from an idle dock.
+  if (returning || session === lastRestoredSession) return;
+  if ((placement || pendingPointer) && pendingPointer?.session !== session) return;
+  const point = pendingPointer?.point ?? screen.getCursorScreenPoint();
+  clearPendingOverlayPointer();
+  const origin = placement ? 'current' : 'dock';
   if (!placement) {
     const homeBounds = window.getBounds();
-    const homeDisplayId = screen.getDisplayMatching(homeBounds).id;
+    const display = screen.getDisplayMatching(homeBounds);
     const wasFocusable = window.isFocusable();
     moveSettler?.reset();
     pointerHeld = false;
     setOverlayMousePassthrough(true);
     if (wasFocusable) window.setFocusable(false);
-    placement = { session, point, homeBounds, homeDisplayId, wasFocusable };
+    placement = { session, point, homeBounds, homeDisplayId: display.id, wasFocusable, returning: false };
   } else {
     // A new hold may interrupt a previous success glint. Keep the original home.
-    placement = { ...placement, session, point };
+    placement = { ...placement, session, point, returning: false };
   }
-  applyCurrentLayout();
+  moveFlight(window, placement, reducedMotion ? 'snap' : origin);
 };
 
 const restoreEdge = (): void => {
+  cancelFlight();
   if (!placement || !overlayWindow) return;
   const returning = placement;
+  lastRestoredSession = returning.session;
   placement = null;
   applyCurrentLayout(returning);
   if (returning.wasFocusable) overlayWindow.setFocusable(true);
@@ -321,6 +401,7 @@ export const createOverlayWindow = (): BrowserWindow => {
   uIOhook.on('mouseup', handleGlobalMouseUp);
   uIOhook.on('mousedown', handleGlobalMouseDown);
   uIOhook.on('mousemove', updateMouseHitTest);
+  if (localHitTesting) overlayWindow.webContents.on('before-mouse-event', handleLocalMove);
   overlayWindow.webContents.on('render-process-gone', resetRendererPlacement);
   overlayWindow.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
     if (isMainFrame && !isSameDocument) resetRendererPlacement();
@@ -345,6 +426,7 @@ export const createOverlayWindow = (): BrowserWindow => {
     moveSettler?.onMove();
   });
   overlayWindow.on('closed', () => {
+    cancelFlight();
     moveSettler?.reset();
     moveSettler = null;
     uIOhook.off('mouseup', handleGlobalMouseUp);
@@ -355,6 +437,7 @@ export const createOverlayWindow = (): BrowserWindow => {
     ignoringMouse = false;
     lastAppliedBounds = null;
     placement = null;
+    lastRestoredSession = null;
     clearPendingOverlayPointer();
     overlayWindow = null;
     overlayVisibilityRequested = false;
@@ -412,7 +495,9 @@ export const sendRecordingRecovery = (reason: string): void => {
   overlayWindow?.webContents.send(IPC_CHANNELS.RECORDING_RECOVER, reason);
 };
 
-export const setOverlayLayout = ({ width, height, bookmark, pointerSession, interactiveRegions: regions }: OverlayLayoutPayload): void => {
+export const setOverlayLayout = ({
+  width, height, bookmark, pointerSession, pointerReturning, reducedMotion, interactiveRegions: regions
+}: OverlayLayoutPayload): void => {
   const window = overlayWindow ?? createOverlayWindow();
   if (pointerSession !== undefined ||
     (width === SLIPSTREAM_LAYOUT.width && height === SLIPSTREAM_LAYOUT.height)) {
@@ -420,7 +505,7 @@ export const setOverlayLayout = ({ width, height, bookmark, pointerSession, inte
     if (!isCaptureId(pointerSession)) {
       restoreEdge();
     } else if (overlayVisibilityRequested) {
-      parkByPointer(window, pointerSession);
+      placeFlight(window, pointerSession, pointerReturning === true, reducedMotion === true);
     }
     return;
   }

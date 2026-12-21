@@ -2,7 +2,7 @@ export interface ContrastCheck { role: string; foreground: string; background: s
 const channels = (value: string) => (value.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
 const luminance = (value: string) => channels(value).map(x => x / 255).map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4).reduce((sum, x, i) => sum + x * [.2126, .7152, .0722][i], 0);
 
-/** Measured CSS, not catalog values. Decorative animated waveform opacity is excluded. */
+/** Measure rendered labels. Pixel artwork over an arbitrary desktop has no single background. */
 export function measureRenderedContrast(): ContrastCheck[] {
   const checks: ContrastCheck[] = [];
   const visible = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)]
@@ -16,7 +16,6 @@ export function measureRenderedContrast(): ContrastCheck[] {
     const element = visible(selector), background = visible(surface);
     if (element && background) add(role, getComputedStyle(element).color, getComputedStyle(background).backgroundColor, 4.5);
   };
-  text('Widget symbol', '.spine-settings-trigger');
   text('Status caption', '.spine-status-label');
   const pip = visible('.spine-state-pip');
   if (pip) {
@@ -28,7 +27,8 @@ export function measureRenderedContrast(): ContrastCheck[] {
   text('Settings secondary text', '.hud-control-caption', '.quiet-settings');
   text('Settings theme label', '.hud-theme-label', '.quiet-settings');
   text('Selected navigation', '.quiet-settings-nav [aria-current]');
-  text('Selected size', '.hud-size-button.is-selected');
+  text('Selected animation', '.settings-picker-option:has(input:checked)');
+  text('Widget size', '.settings-picker-scale output', '.settings-picker-preview');
   text('Input', '.hud-input');
   text('Select', '.hud-select');
   text('Save action', '.hud-save-button:not(:disabled)');

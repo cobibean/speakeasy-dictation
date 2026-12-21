@@ -1,13 +1,23 @@
+import { DEFAULT_WIDGET_SCALE } from './widget-animations.js';
 import { getWidgetSizeOption, type WidgetSize } from './widget-sizes.js';
 import type { WidgetEdge } from './types.js';
 
-// Reserve the caption from the start so processing never displaces the plane.
-export const SLIPSTREAM_LAYOUT = { width: 118, height: 52 } as const;
+// Reserve the caption and room for the largest sprite throughout the flight.
+export const SLIPSTREAM_LAYOUT = { width: 118, height: 88 } as const;
+export const FLIGHT_OUT_MS = 260;
+export const FLIGHT_BACK_MS = 240;
+
+// Fit the widest 26px sprite with a 2px inset on each side. An even
+// extent keeps the handoff to the native flight aligned to whole pixels.
+export const getWidgetPlaneArea = (widgetScale: number): number =>
+  Math.ceil(13 * widgetScale / 100) * 2 + 4;
 
 /** Text and hit targets have a minimum size independent of the decorative rail. */
-export const getQuietWidgetLayout = (edge: WidgetEdge, size: WidgetSize, open: boolean) => {
+export const getQuietWidgetLayout = (
+  edge: WidgetEdge, size: WidgetSize, open: boolean, widgetScale = DEFAULT_WIDGET_SCALE
+) => {
   const scale = open ? 1 : Math.max(0.75, getWidgetSizeOption(size).scale);
-  const thickness = Math.max(44, 36 * scale);
+  const thickness = Math.max(44, 36 * scale, getWidgetPlaneArea(widgetScale));
   const bookmarkLength = Math.max(80, 116 * scale);
   const bookmark = edge === 'top'
     ? { width: bookmarkLength, height: thickness }

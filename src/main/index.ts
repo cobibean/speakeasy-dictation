@@ -73,6 +73,7 @@ import {
   sendRecordingRecovery,
   showOverlayWindow,
   setOverlayLayout,
+  setOverlayLocalHitTesting,
   setOverlayMousePassthrough,
   setOverlayFullScreenVisibility
 } from './overlay.js';
@@ -148,6 +149,7 @@ const isW3IdleSoak = process.env.SPEAKEASY_W3_IDLE_SOAK === '1';
 import {
   ALLOWED_SETTINGS_KEYS,
   isValidSettingValue,
+  resolveWidgetPreferences,
   type AllowedSettingKey,
   type AudioCapturePayload,
   type OnboardingPracticeCapturePayload,
@@ -326,29 +328,35 @@ const routeStartupSurface = ({
 };
 
 const getSettingsSnapshot = (): SpeakeasySettings => {
-  const store = getStore();
+  // Each electron-store get() synchronously reparses the file. Read once per
+  // slider update and send only the explicitly selected public preferences.
+  const saved = getStore().store;
   const config = getAppConfig();
+  const widgetSize = saved.widgetSize ?? DEFAULT_WIDGET_SIZE_ID;
 
   return {
     groqApiKey: config.capabilities.byoApiKey ? getGroqApiKey() : '',
-    polishBeforePaste: store.get('polishBeforePaste') ?? true,
-    dictationSounds: store.get('dictationSounds') ?? true,
-    hotkey: store.get('hotkey') ?? DEFAULT_HOTKEY_ID,
-    cleanupStrength: store.get('cleanupStrength') ?? 'minimal',
-    widgetForm: store.get('widgetForm') ?? 'pill',
-    widgetSize: store.get('widgetSize') ?? DEFAULT_WIDGET_SIZE_ID,
-    widgetTheme: store.get('widgetTheme') ?? DEFAULT_WIDGET_THEME_ID,
-    widgetOpacity: store.get('widgetOpacity') ?? 90,
-    showWidgetOverFullScreenApps: store.get('showWidgetOverFullScreenApps') ?? true,
-    widgetPosition: store.get('widgetPosition') ?? { x: 96, y: 96 },
-    productAuthEmail: store.get('productAuthEmail') ?? ''
+    polishBeforePaste: saved.polishBeforePaste ?? true,
+    dictationSounds: saved.dictationSounds ?? true,
+    hotkey: saved.hotkey ?? DEFAULT_HOTKEY_ID,
+    cleanupStrength: saved.cleanupStrength ?? 'minimal',
+    widgetForm: saved.widgetForm ?? 'pill',
+    widgetSize,
+    ...resolveWidgetPreferences(saved.widgetAnimation, saved.widgetScale, widgetSize),
+    widgetTheme: saved.widgetTheme ?? DEFAULT_WIDGET_THEME_ID,
+    widgetOpacity: saved.widgetOpacity ?? 90,
+    showWidgetOverFullScreenApps: saved.showWidgetOverFullScreenApps ?? true,
+    widgetPosition: saved.widgetPosition ?? { x: 96, y: 96 },
+    productAuthEmail: saved.productAuthEmail ?? ''
   };
 };
 
 const refreshDiagnostics = (): void => {
+  const hotkeyMode = getHotkeyMode();
+  setOverlayLocalHitTesting(process.platform === 'darwin' && hotkeyMode !== 'push-to-hold');
   updateDiagnosticsState({
     hotkeyLabel: getHotkeyLabel(),
-    hotkeyMode: getHotkeyMode(),
+    hotkeyMode,
     accessibilityPermission:
       process.platform === 'darwin'
         ? systemPreferences.isTrustedAccessibilityClient(false)

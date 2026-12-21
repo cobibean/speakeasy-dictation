@@ -22,6 +22,7 @@ import {
 import type {
   HostedOnboardingState,
   OverlayStatus,
+  SpeakeasySettings,
   OnboardingPracticeCaptureResult
 } from '../../shared/types';
 import {
@@ -29,6 +30,9 @@ import {
   RECORDER_TIMESLICE_MS,
   stopRecorderWithFinalData
 } from '../overlay/audio-capture';
+import { startInkMeter } from '../overlay/ink-meter';
+import { PixelSprite } from '../ui/PixelSprite';
+import { useWidgetAppearance } from '../ui/use-widget-appearance';
 import { MAX_CAPTURE_DURATION_MS } from '../../shared/capture-policy';
 import { toHostedOnboardingErrorMessage } from './error-message';
 import { confirmPracticePaste } from './practice-paste';
@@ -41,8 +45,7 @@ import {
   FlightPath,
   EdgeBookmark,
   Keycap,
-  StatusGlyph,
-  Waveform
+  StatusGlyph
 } from './components/BrandPrimitives';
 import speakeasySymbol from '../assets/brand/symbol-color.svg';
 import groqBadge from '../assets/brand/groq-powered-light.svg';
@@ -240,10 +243,26 @@ const App = (): JSX.Element => {
   const helpPanelRef = useRef<HTMLElement | null>(null);
   const practiceFieldRef = useRef<HTMLTextAreaElement | null>(null);
   const soundsEnabledRef = useRef(true);
+  const { widgetAnimation, widgetScale, syncAppearance } = useWidgetAppearance();
+  const [highContrast, setHighContrast] = useState(false);
   useEffect(() => {
-    void window.speakeasy?.getSettings().then(settings => { soundsEnabledRef.current = settings.dictationSounds !== false; });
-    return window.speakeasy?.onSettingsChanged(settings => { soundsEnabledRef.current = settings.dictationSounds !== false; });
-  }, []);
+    const sync = (settings: SpeakeasySettings) => {
+      soundsEnabledRef.current = settings.dictationSounds !== false;
+      setHighContrast(settings.widgetTheme === 'high-contrast');
+      syncAppearance(settings);
+    };
+    void window.speakeasy?.getSettings().then(sync);
+    return window.speakeasy?.onSettingsChanged(sync);
+  }, [syncAppearance]);
+  const signalRef = useRef({ level: 0, pitch: 0.5 });
+  const meterRef = useRef<(() => void) | null>(null);
+  const stopPracticeMeter = () => {
+    meterRef.current?.();
+    meterRef.current = null;
+    signalRef.current = { level: 0, pitch: 0.5 };
+  };
+  const startingPracticeRef = useRef(false);
+  const cancelPracticeRef = useRef<(() => void) | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -432,12 +451,20 @@ const App = (): JSX.Element => {
       unsubscribeStop?.();
       unsubscribeStatus?.();
     };
-  }, [step, practiceBlocked, practiceSuccessful, platformSteps.nativePasteProof]);
+  }, [step, practiceBlocked, practiceSuccessful, platformSteps.nativePasteProof, highContrast]);
 
-  useEffect(() => () => {
-    if (deadlineRef.current !== null) window.clearTimeout(deadlineRef.current);
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-  }, []);
+  useEffect(() => {
+    if (step !== platformSteps.nativePasteProof) return;
+    // Back can remove the hotkey listener before key-up. Stop locally and
+    // discard that unfinished recording rather than transcribing it later.
+    return () => {
+      releaseRequestedRef.current = true;
+      stopPracticeMeter();
+      if (deadlineRef.current !== null) window.clearTimeout(deadlineRef.current);
+      cancelPracticeRef.current?.();
+      streamRef.current?.getTracks().forEach(track => track.stop());
+    };
+  }, [step, platformSteps.nativePasteProof]);
 
   const finishPracticeInsertion = async (result: OnboardingPracticeCaptureResult) => {
     const field = practiceFieldRef.current;
@@ -526,7 +553,7 @@ const App = (): JSX.Element => {
   };
 
   const startPracticeCapture = async () => {
-    if (recorderRef.current || busy || practiceBlocked || practiceSuccessful) return;
+    if (startingPracticeRef.current || recorderRef.current || busy || practiceBlocked || practiceSuccessful) return;
     if (practiceAttemptAllowance === null) {
       setPracticeAttemptAllowance(choosePracticeAttemptAllowance(
         practiceGrantStatus,
@@ -534,14 +561,17 @@ const App = (): JSX.Element => {
       ));
     }
     if (soundsEnabledRef.current) prepareRecordingSounds();
+    startingPracticeRef.current = true;
     releaseRequestedRef.current = false;
     setError('');
     showStatus('Opening your microphone…', 'progress', platformSteps.nativePasteProof);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      await window.speakeasy?.reportMicrophoneStatus('granted');
-      if (releaseRequestedRef.current) {
+      streamRef.current = stream;
+      if (!releaseRequestedRef.current) await window.speakeasy?.reportMicrophoneStatus('granted');
+      if (releaseRequestedRef.current || stepRef.current !== platformSteps.nativePasteProof) {
         stream.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
         setStatus('idle');
         showStatus(`Hold ${hotkeyLabel} until you finish speaking.`, 'progress', platformSteps.nativePasteProof);
         return;
@@ -550,7 +580,6 @@ const App = (): JSX.Element => {
       const recorder = preferred
         ? new MediaRecorder(stream, { mimeType: preferred })
         : new MediaRecorder(stream);
-      streamRef.current = stream;
       recorderRef.current = recorder;
       chunksRef.current = [];
       captureStartedAtRef.current = Date.now();
@@ -560,21 +589,33 @@ const App = (): JSX.Element => {
       let interrupted = false;
       const feedback = createRecordingFeedback(playRecordingCue, () => soundsEnabledRef.current);
       recorder.onstart = () => { if (recorder.state === 'recording') feedback.started(); };
+      cancelPracticeRef.current = () => {
+        interrupted = true;
+        feedback.cancel();
+        if (recorder.state !== 'inactive') recorder.stop();
+      };
       recorder.onstop = () => {
+        cancelPracticeRef.current = null;
+        stopPracticeMeter();
         if (deadlineRef.current !== null) window.clearTimeout(deadlineRef.current);
         deadlineRef.current = null;
         const mimeType = recorder.mimeType || preferred || 'audio/webm';
-        const blob = new Blob(chunksRef.current, { type: mimeType });
+        const chunks = chunksRef.current;
         const durationMs = Date.now() - captureStartedAtRef.current;
         chunksRef.current = [];
         recorderRef.current = null;
         streamRef.current = null;
         stream.getTracks().forEach((track) => track.stop());
-        if (interrupted) { feedback.cancel(); return; }
+        if (interrupted || stepRef.current !== platformSteps.nativePasteProof) {
+          feedback.cancel();
+          if (stepRef.current !== platformSteps.nativePasteProof) setStatus('idle');
+          return;
+        }
         feedback.stopped();
-        void processPracticeBlob(blob, durationMs);
+        void processPracticeBlob(new Blob(chunks, { type: mimeType }), durationMs);
       };
       const interrupt = () => {
+        stopPracticeMeter();
         interrupted = true;
         feedback.cancel();
         setStatus('microphone-unavailable');
@@ -584,12 +625,20 @@ const App = (): JSX.Element => {
       recorder.onerror = interrupt;
       stream.getAudioTracks().forEach(track => track.addEventListener('ended', interrupt, { once: true }));
       recorder.start(RECORDER_TIMESLICE_MS);
+      if (!highContrast) {
+        meterRef.current = startInkMeter(stream, sample => { signalRef.current = sample; });
+      }
       setStatus('listening');
       showStatus(`Listening while ${hotkeyLabel} is held…`, 'progress', platformSteps.nativePasteProof);
       deadlineRef.current = window.setTimeout(() => {
         stopPracticeCapture();
       }, MAX_CAPTURE_DURATION_MS);
     } catch (nextError) {
+      stopPracticeMeter();
+      streamRef.current?.getTracks().forEach(track => track.stop());
+      streamRef.current = null;
+      recorderRef.current = null;
+      cancelPracticeRef.current = null;
       const denied = nextError instanceof DOMException &&
         ['NotAllowedError', 'SecurityError'].includes(nextError.name);
       await window.speakeasy?.reportMicrophoneStatus(denied ? 'denied' : 'unavailable');
@@ -599,10 +648,13 @@ const App = (): JSX.Element => {
           ? `Microphone access is off. Open ${isMac ? 'System Settings' : 'Windows Settings'}, allow access, then try again.`
           : 'No working microphone is available.'
       );
+    } finally {
+      startingPracticeRef.current = false;
     }
   };
 
   const stopPracticeCapture = () => {
+    stopPracticeMeter();
     releaseRequestedRef.current = true;
     const recorder = recorderRef.current;
     if (recorder && recorder.state !== 'inactive') {
@@ -1199,7 +1251,7 @@ const App = (): JSX.Element => {
           <div className="positioning-lesson" aria-label="The speakeasy. bookmark snaps to the left, right, or top physical display edge, never the bottom">
             <div className="mini-display">
               <div className="mini-app"><span /><span /><span /></div>
-              <EdgeBookmark />
+              <EdgeBookmark animation={widgetAnimation} />
             </div>
             <div>
               <strong>Move it where it stays out of your way.</strong>
@@ -1226,7 +1278,9 @@ const App = (): JSX.Element => {
         <div className="practice-coaching">
           <div className="practice-gesture" aria-hidden="true">
             <div className="practice-key"><Keycap label={hotkeyLabel} held={false} /></div>
-            <div className="practice-signal"><Waveform /></div>
+            <div className="practice-signal">
+              <PixelSprite animation={widgetAnimation} pose="preview" scale={1.5 * widgetScale / 100} reducedMotion={highContrast} />
+            </div>
             <span className="cursor-resolution">|<i>.</i></span>
           </div>
           <ol className="practice-steps">
@@ -1436,7 +1490,15 @@ const App = (): JSX.Element => {
             </div>
           ) : null}
 
-          <FlightPath />
+          <FlightPath
+            animation={widgetAnimation}
+            signal={signalRef}
+            reducedMotion={highContrast}
+            pose={step !== platformSteps.nativePasteProof ? 'plane'
+              : practiceSuccessful ? 'done'
+              : status === 'listening' ? (PREVIEW_STATUS === 'listening' ? 'preview' : 'hold')
+              : status === 'transcribing' || status === 'polishing' ? 'processing' : 'plane'}
+          />
           <footer className="quiet-copy-footer">
             {step > 1 ? (
               <button type="button" className="text-button" onClick={() => { setStatusNotice(null); setStep(step - 1); }}>← Back</button>

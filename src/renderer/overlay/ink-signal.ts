@@ -7,6 +7,7 @@ function follow(current: number, target: number, dt: number, seconds: number): n
 /** One per hold. Only the noise estimate and two visual cues survive a frame. */
 export class InkSignal {
   private floor = 0.0007;
+  private ceiling = 0.2;
   private level = 0;
   private pitch = 0.5;
 
@@ -34,7 +35,12 @@ export class InkSignal {
       this.floor = follow(this.floor, quiet, elapsed, quiet < this.floor ? 0.08 : 1.2);
     }
     const audible = Math.max(0, rms - 1.5 * this.floor);
-    const target = Math.min(1, Math.log1p(150 * audible) / Math.log1p(30));
+    // A close or boosted mic can exceed the normal range for an entire
+    // phrase. Preserve the differences between its syllables. This gain is
+    // visual only, and relaxes towards the usual scale between phrases.
+    this.ceiling = Math.max(audible, follow(this.ceiling, 0.2, elapsed, 2));
+    const compression = 30 * (0.2 / this.ceiling);
+    const target = Math.log1p(compression * (audible / this.ceiling)) / Math.log1p(compression);
     this.level = follow(this.level, target, elapsed, target > this.level ? 0.02 : 0.055);
 
     // "pitch" is a brightness cue. Compare the RMS of successive changes with

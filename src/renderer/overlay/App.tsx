@@ -3,7 +3,7 @@ import { createRecordingFeedback, prepareRecordingSounds, playRecordingCue } fro
 import type { SettingsCategory } from '../../shared/types';
 import { applyAppTheme } from '../ui/app-theme';
 import { cleanupFallbackMessage } from '../../shared/cleanup-outcome';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type JSX } from 'react';
 import HudSettingsForm from '../ui/HudSettingsForm';
 import { reconcileSettingDraft } from '../ui/settings-draft';
 import CursorSpine from '../ui/CursorSpine';
@@ -19,12 +19,14 @@ import { createCaptureId, createLatencyMark } from '../../shared/latency';
 import type { LatencyMark } from '../../shared/latency';
 import { DEFAULT_HOTKEY_ID } from '../../shared/hotkeys';
 import { DEFAULT_WIDGET_SIZE_ID, type WidgetSize } from '../../shared/widget-sizes';
-import { getQuietWidgetLayout, SLIPSTREAM_LAYOUT } from '../../shared/quiet-widget-layout';
+import { getQuietWidgetLayout, SLIPSTREAM_LAYOUT, FLIGHT_BACK_MS, FLIGHT_OUT_MS } from '../../shared/quiet-widget-layout';
 import { DEFAULT_WIDGET_THEME_ID, type WidgetTheme } from '../../shared/widget-themes';
 import { getErrorStatusText, needsUserSignIn } from '../../shared/error-status';
 import { MAX_CAPTURE_DURATION_MS, STREAMING_PCM_MIME_TYPE } from '../../shared/capture-policy';
 import { startInkMeter } from './ink-meter';
-import { Slipstream } from './Slipstream';
+import { PixelSprite } from '../ui/PixelSprite';
+import { useWidgetAppearance } from '../ui/use-widget-appearance';
+import { useReducedMotion } from '../ui/use-reduced-motion';
 import { flightPhase, FLIGHT_FINISH_MS, type CaptureFlight } from './flight';
 import { createCaptureGate } from './capture-gate';
 import { createCaptureDeadline, type CaptureDeadline } from './capture-deadline';
@@ -135,6 +137,7 @@ const App = (): JSX.Element => {
   const [polishBeforePaste, setPolishBeforePaste] = useState(true);
   const [cleanupStrength, setCleanupStrength] = useState<CleanupStrength>('minimal');
   const [hotkey, setHotkey] = useState(DEFAULT_HOTKEY_ID);
+  const { widgetAnimation, widgetScale, persistWidgetAnimation, persistWidgetScale, syncAppearance } = useWidgetAppearance();
   const [widgetSize, setWidgetSize] = useState<WidgetSize>(DEFAULT_WIDGET_SIZE_ID);
   const [widgetTheme, setWidgetTheme] = useState<WidgetTheme>(DEFAULT_WIDGET_THEME_ID);
   const [showWidgetOverFullScreenApps, setShowWidgetOverFullScreenApps] = useState(true);
@@ -192,8 +195,14 @@ const App = (): JSX.Element => {
   const pasteRecovery = status === 'error' && runtimeState.diagnostics.lastErrorCode === 'paste-clipboard-only';
   const pasteRecoveryNotice = !needsSignIn && pasteRecovery && !pasteNoticeDismissed;
   const visibleStatus = needsSignIn ? 'error' : pasteRecovery && pasteNoticeDismissed ? 'idle' : status;
-  const phase = flightPhase(flight, visibleStatus, panelOpen);
+  const [launchedSession, setLaunchedSession] = useState<string>();
+  const requestedPhase = flightPhase(flight, visibleStatus, panelOpen);
+  // React may coalesce a very short hold into a single processing render.
+  // Only switch to the return layout if this recorder actually flew out.
+  const phase = requestedPhase === 'hold' || launchedSession === flight?.captureId ? requestedPhase : null;
   const pointerSession = phase ? flight?.captureId : undefined;
+  const pointerReturning = phase === 'processing' || phase === 'done';
+  const reducedMotion = useReducedMotion() || widgetTheme === 'high-contrast';
   useEffect(() => {
     if (!flight?.delivered) return;
     const timer = window.setTimeout(() => {
@@ -224,7 +233,7 @@ const App = (): JSX.Element => {
     const timer = window.setTimeout(() => setPasteNoticeDismissed(true), 30_000);
     return () => window.clearTimeout(timer);
   }, [pasteRecoveryNotice]);
-  const layout = useMemo(() => getQuietWidgetLayout(attachment.edge, widgetSize, panelOpen), [attachment.edge, widgetSize, panelOpen]);
+  const layout = useMemo(() => getQuietWidgetLayout(attachment.edge, widgetSize, panelOpen, widgetScale), [attachment.edge, widgetSize, panelOpen, widgetScale]);
 
   const stopTracks = (mediaStream: MediaStream | null) => {
     mediaStream?.getTracks().forEach((track) => track.stop());
@@ -268,6 +277,7 @@ const App = (): JSX.Element => {
     setHotkey(settings.hotkey);
     setWidgetForm(settings.widgetForm);
     setWidgetSize(settings.widgetSize ?? DEFAULT_WIDGET_SIZE_ID);
+    syncAppearance(settings);
     setWidgetTheme(settings.widgetTheme ?? DEFAULT_WIDGET_THEME_ID);
     setWidgetOpacity(value => reconcileSettingDraft(value, previous?.widgetOpacity, settings.widgetOpacity ?? 90));
     setInitialWidgetOpacity(settings.widgetOpacity ?? 90);
@@ -306,15 +316,6 @@ const App = (): JSX.Element => {
     if (window.speakeasy) {
       try { await window.speakeasy.setSettings('widgetTheme', nextTheme); }
       catch (error) { setWidgetTheme(previousTheme); throw error; }
-    }
-  };
-
-  const persistWidgetSize = async (nextSize: WidgetSize) => {
-    const previousSize = widgetSize;
-    setWidgetSize(nextSize);
-    if (window.speakeasy) {
-      try { await window.speakeasy.setSettings('widgetSize', nextSize); }
-      catch (error) { setWidgetSize(previousSize); throw error; }
     }
   };
 
@@ -487,7 +488,8 @@ const App = (): JSX.Element => {
             captureId,
             clientLatencyMarks: latencyMarksRef.current
           });
-          setFlight(delivered ? { captureId, delivered: true } : null);
+          setFlight(current => delivered && current?.captureId === captureId
+            ? { ...current, delivered: true } : null);
           setStatus('idle');
         } catch (error) {
           window.speakeasy?.logCaptureEvent('failed', captureIdRef.current);
@@ -794,6 +796,7 @@ const App = (): JSX.Element => {
     });
 
     const unsubPanel = window.speakeasy.onOpenPanel((category) => {
+      setFlight(null);
       setCategoryRequest(category ? { category } : undefined);
       void ensurePill().then(() => {
         setPanelOpen(true);
@@ -823,12 +826,14 @@ const App = (): JSX.Element => {
   useLayoutEffect(() => {
     if (!window.speakeasy) return;
     if (pointerSession) {
+      if (!pointerReturning) setLaunchedSession(pointerSession);
       void window.speakeasy.setOverlayLayout({
-        ...SLIPSTREAM_LAYOUT, pointerSession, interactiveRegions: []
+        ...SLIPSTREAM_LAYOUT, pointerSession, pointerReturning, reducedMotion, interactiveRegions: []
       });
       return;
     }
 
+    setLaunchedSession(undefined);
     const reportLayout = () => {
       const interactiveRegions = [...document.querySelectorAll<HTMLElement>(
         '.spine-settings-sheet, .spine-bookmark, .spine-extension, button.spine-status-label'
@@ -847,7 +852,7 @@ const App = (): JSX.Element => {
       window.removeEventListener('resize', reportLayout);
       window.removeEventListener('animationend', reportLayout);
     };
-  }, [pointerSession, layout, visibleStatus, cleanupFallback, pasteRecoveryNotice, attachment.bookmarkOffset?.x, attachment.bookmarkOffset?.y, attachment.railReversed]);
+  }, [pointerSession, pointerReturning, reducedMotion, layout, visibleStatus, cleanupFallback, pasteRecoveryNotice, attachment.bookmarkOffset?.x, attachment.bookmarkOffset?.y, attachment.railReversed]);
 
   useEffect(() => {
     const handleDeviceChange = () => {
@@ -910,11 +915,20 @@ const App = (): JSX.Element => {
 
   const renderSurface = (): JSX.Element => {
     if (phase && pointerSession) {
-      const highContrast = widgetTheme === 'high-contrast';
+      const offset = attachment.flightOffset;
+      const flightStyle = {
+        '--dock-x': (offset?.x ?? 0) + 'px',
+        '--dock-y': (offset?.y ?? 0) + 'px',
+        '--out-duration': FLIGHT_OUT_MS + 'ms',
+        '--back-duration': FLIGHT_BACK_MS + 'ms',
+        opacity: widgetTheme === 'high-contrast' ? 1 : widgetOpacity / 100
+      } as CSSProperties;
       return (
-        <div className="slipstream-flight" data-phase={phase} key={pointerSession}>
-          <div style={{ opacity: highContrast ? 1 : widgetOpacity / 100 }}>
-            <Slipstream phase={phase} signal={signalRef} reducedMotion={highContrast} />
+        <div className="slipstream-flight" data-phase={phase} key={pointerSession}
+          data-returning={pointerReturning} data-reduced={reducedMotion} data-edge={attachment.edge}>
+          <div className="pixel-flight-art" style={flightStyle}>
+            <PixelSprite animation={widgetAnimation} pose={phase} scale={1.5 * widgetScale / 100}
+              signal={signalRef} reducedMotion={reducedMotion} />
           </div>
           {phase === 'processing' && (
             <span className="slipstream-progress" aria-hidden="true">{statusLabel}</span>
@@ -935,6 +949,8 @@ const App = (): JSX.Element => {
           onDismissCleanup={() => setCleanupNoticeVisible(false)}
           pasteRecovery={pasteRecoveryNotice}
           onDismissPasteRecovery={() => setPasteNoticeDismissed(true)}
+          widgetAnimation={widgetAnimation}
+          widgetScale={widgetScale}
           opacity={widgetOpacity}
           reduceMotion={widgetTheme === 'high-contrast'}
           settingsOpen={panelOpen}
@@ -952,7 +968,8 @@ const App = (): JSX.Element => {
               polishBeforePaste={polishBeforePaste}
               cleanupStrength={cleanupStrength}
               hotkey={hotkey}
-              widgetSize={widgetSize}
+              widgetAnimation={widgetAnimation}
+              widgetScale={widgetScale}
               widgetTheme={widgetTheme}
               widgetOpacity={widgetOpacity}
               showWidgetOverFullScreenApps={showWidgetOverFullScreenApps}
@@ -965,7 +982,8 @@ const App = (): JSX.Element => {
               onPolishBeforePasteChange={setPolishBeforePaste}
               onCleanupStrengthChange={setCleanupStrength}
               onHotkeyChange={persistHotkey}
-              onWidgetSizeChange={persistWidgetSize}
+              onWidgetAnimationChange={persistWidgetAnimation}
+              onWidgetScaleChange={persistWidgetScale}
               onWidgetThemeChange={persistWidgetTheme}
               onWidgetOpacityChange={setWidgetOpacity}
               onFullScreenVisibilityChange={persistFullScreenVisibility}
