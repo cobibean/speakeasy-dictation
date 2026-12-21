@@ -1,7 +1,9 @@
 import { prepareSupportSubmission } from './settings-draft';
+import { PixelSprite } from './PixelSprite';
 import ThemePreview from './ThemePreview';
+import { useReducedMotion } from './use-reduced-motion';
 import { useAuthResendCooldown } from '../use-auth-resend-cooldown';
-import { CheckIcon } from '@radix-ui/react-icons';
+import { ArrowDownIcon, CheckIcon, ReloadIcon } from '@radix-ui/react-icons';
 import { useLayoutEffect, useRef, useState, type JSX } from 'react';
 import type {
   CleanupStrength,
@@ -10,7 +12,13 @@ import type {
   UsageState
 } from '../../shared/types';
 import { getHotkeyOptionsForPlatform } from '../../shared/hotkeys';
-import { WIDGET_SIZE_OPTIONS, type WidgetSize } from '../../shared/widget-sizes';
+import {
+  MAX_WIDGET_SCALE,
+  MIN_WIDGET_SCALE,
+  WIDGET_ANIMATIONS,
+  WIDGET_SCALE_STEP,
+  type WidgetAnimation
+} from '../../shared/widget-animations';
 import { WIDGET_THEME_OPTIONS, type WidgetTheme } from '../../shared/widget-themes';
 import {
   BILLING_CATALOG,
@@ -65,7 +73,8 @@ interface HudSettingsFormProps {
   polishBeforePaste: boolean;
   cleanupStrength: CleanupStrength;
   hotkey: string;
-  widgetSize: WidgetSize;
+  widgetAnimation: WidgetAnimation;
+  widgetScale: number;
   widgetTheme: WidgetTheme;
   widgetOpacity: number;
   showWidgetOverFullScreenApps: boolean;
@@ -78,7 +87,8 @@ interface HudSettingsFormProps {
   onPolishBeforePasteChange: (value: boolean) => void;
   onCleanupStrengthChange: (value: CleanupStrength) => void;
   onHotkeyChange: (value: string) => void;
-  onWidgetSizeChange: (value: WidgetSize) => void;
+  onWidgetAnimationChange: (value: WidgetAnimation) => Promise<void>;
+  onWidgetScaleChange: (value: number) => Promise<void>;
   onWidgetThemeChange: (value: WidgetTheme) => void;
   onFullScreenVisibilityChange: (value: boolean) => Promise<void>;
   onWidgetOpacityChange: (value: number) => void;
@@ -88,6 +98,96 @@ interface HudSettingsFormProps {
   canRestartForUpdate?: () => boolean;
   onCheckForUpdates: () => Promise<void> | void;
   onQuit: () => void;
+}
+
+function WidgetPicker({
+  widgetAnimation, widgetScale, widgetTheme, onWidgetAnimationChange, onWidgetScaleChange
+}: Pick<HudSettingsFormProps, 'widgetAnimation' | 'widgetScale' | 'widgetTheme' |
+  'onWidgetAnimationChange' | 'onWidgetScaleChange'>) {
+  const reducedMotion = useReducedMotion();
+  const still = reducedMotion || widgetTheme === 'high-contrast';
+  const [replay, setReplay] = useState(0);
+  const selected = WIDGET_ANIMATIONS.find(option => option.id === widgetAnimation)!;
+
+  // Dragging and held keys resize only this preview. Save once at the end
+  // of the gesture, or directly for an assistive range change.
+  const [draftScale, setDraftScale] = useState<number | null>(null);
+  const adjusting = useRef(false);
+  const scale = draftScale ?? widgetScale;
+  const finishResize = (value: number | null) => {
+    adjusting.current = false;
+    setDraftScale(null);
+    if (value !== null && value !== widgetScale) void onWidgetScaleChange(value);
+  };
+
+  return (
+    <div className="settings-picker no-drag">
+      <p className="hud-control-caption" id="widget-animation-description">
+        {still ? 'Motion is off. Choose a still image for your widget.' : 'Choose how your widget reacts to your voice.'} Saved immediately.
+      </p>
+      <div className="settings-picker-preview">
+        <button type="button" className="settings-picker-replay" disabled={still}
+          aria-label={still ? `${selected.name} preview` : `Replay ${selected.name} animation`}
+          onClick={() => setReplay(count => count + 1)}>
+          <span className="settings-picker-sprite" aria-hidden="true">
+            <PixelSprite key={`${widgetAnimation}-${replay}`} animation={widgetAnimation}
+              scale={1.5 * scale / 100} pose={still ? 'listening' : 'preview'} reducedMotion={still} />
+          </span>
+          <span>
+            <strong>{selected.name}</strong>
+            {still ? 'Still preview' : <><ReloadIcon aria-hidden="true" /> Replay</>}
+          </span>
+        </button>
+        <div className="settings-picker-scale">
+          <div className="hud-opacity-heading">
+            <label htmlFor="speakeasy-widget-scale" className="hud-control-title">Widget size</label>
+            <output htmlFor="speakeasy-widget-scale">{scale}%</output>
+          </div>
+          <input type="range" className="hud-opacity-control" id="speakeasy-widget-scale" aria-label="Widget size"
+            min={MIN_WIDGET_SCALE} max={MAX_WIDGET_SCALE} step={WIDGET_SCALE_STEP} value={scale}
+            aria-valuetext={`${scale}%`}
+            onPointerDown={() => { adjusting.current = true; }}
+            onKeyDown={() => { adjusting.current = true; }}
+            onChange={event => {
+              const next = event.currentTarget.valueAsNumber;
+              if (adjusting.current) setDraftScale(next);
+              else finishResize(next);
+            }}
+            onPointerUp={() => finishResize(draftScale)}
+            onPointerCancel={() => finishResize(null)}
+            onKeyUp={() => finishResize(draftScale)}
+            onBlur={() => finishResize(draftScale)}
+          />
+        </div>
+      </div>
+      <div className="settings-picker-grid" role="radiogroup" aria-label="Widget animation"
+        aria-describedby="widget-animation-description"
+        onKeyDown={event => {
+          if (event.altKey || event.ctrlKey || event.metaKey) return;
+          const radios = Array.from(event.currentTarget.querySelectorAll('input'));
+          const index = radios.indexOf(event.target as HTMLInputElement);
+          const columns = Number(getComputedStyle(event.currentTarget).getPropertyValue('--columns'));
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? radios.length - 1
+            : event.key === 'ArrowUp' ? index - columns
+            : event.key === 'ArrowDown' ? index + columns : null;
+          if (next === null) return;
+          event.preventDefault();
+          const radio = radios[(next + radios.length) % radios.length];
+          radio.focus();
+          radio.click();
+        }}>
+        {WIDGET_ANIMATIONS.map(option => (
+          <label key={option.id} className="settings-picker-option" title={option.description}>
+            <input type="radio" name="widget-animation" checked={widgetAnimation === option.id}
+              value={option.id} onChange={() => void onWidgetAnimationChange(option.id)} />
+            <PixelSprite animation={option.id} pose="listening" />
+            <span>{option.name}</span>
+            {widgetAnimation === option.id && <CheckIcon className="settings-picker-check" aria-hidden="true" />}
+          </label>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 const getUsageLabel = (usageState: UsageState): string => {
@@ -109,7 +209,8 @@ const HudSettingsForm = ({
   polishBeforePaste,
   cleanupStrength,
   hotkey,
-  widgetSize,
+  widgetAnimation,
+  widgetScale,
   widgetTheme,
   widgetOpacity,
   showWidgetOverFullScreenApps,
@@ -122,7 +223,8 @@ const HudSettingsForm = ({
   onPolishBeforePasteChange,
   onCleanupStrengthChange,
   onHotkeyChange,
-  onWidgetSizeChange,
+  onWidgetAnimationChange,
+  onWidgetScaleChange,
   onWidgetThemeChange,
   onWidgetOpacityChange,
   onFullScreenVisibilityChange,
@@ -149,6 +251,7 @@ const HudSettingsForm = ({
   const keyPreview = window.speakeasy?.designReview === true;
   const [showApiKey, setShowApiKey] = useState(false);
   const paneRef = useRef<HTMLDivElement>(null);
+  const displayRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (categoryRequest) setCategory(categoryRequest.category);
   }, [categoryRequest]);
@@ -701,103 +804,94 @@ const HudSettingsForm = ({
 
       <section className="hud-section settings-appearance" hidden={category !== 'appearance'}>
         <div className="hud-section-header">
-          <div>
-            <h2 className="hud-section-title">Appearance</h2>
-          </div>
+          <h2 className="hud-section-title">Appearance</h2>
+          <button type="button" className="settings-theme-link" aria-controls="widget-display"
+            onClick={() => {
+              const display = displayRef.current;
+              display?.querySelector<HTMLElement>('input:enabled, button:enabled')?.focus({ preventScroll: true });
+              display?.scrollIntoView({ block: 'start' });
+            }}>
+            Display &amp; themes <ArrowDownIcon aria-hidden="true" />
+          </button>
         </div>
-
-        {runtimeState.platform.operatingSystem === 'macos' && (
-          <label className="hud-toggle-row no-drag">
-            <div>
-              <div className="hud-control-title">Show widget over full-screen apps</div>
-              <div className="hud-control-caption hud-body-copy" id="fullscreen-widget-description">Saved immediately.</div>
-            </div>
-            <span className={`hud-switch ${showWidgetOverFullScreenApps ? 'is-on' : ''}`}>
-              <input
-                type="checkbox"
-                aria-label="Show widget over full-screen apps"
-                aria-describedby="fullscreen-widget-description"
-                checked={showWidgetOverFullScreenApps}
-                disabled={fullScreenBusy}
-                onChange={(event) => {
-                  const enabled = event.target.checked;
-                  setFullScreenBusy(true);
-                  void runImmediateChange(() => onFullScreenVisibilityChange(enabled))
-                    .finally(() => setFullScreenBusy(false));
-                }}
-              />
-              <span className="hud-switch-thumb" />
-            </span>
-          </label>
+        {category === 'appearance' && (
+          <WidgetPicker widgetAnimation={widgetAnimation} widgetScale={widgetScale} widgetTheme={widgetTheme}
+            onWidgetAnimationChange={id => runImmediateChange(() => onWidgetAnimationChange(id))}
+            onWidgetScaleChange={scale => runImmediateChange(() => onWidgetScaleChange(scale))}
+          />
         )}
 
-        <label className="hud-field hud-opacity-field no-drag">
-          <div className="hud-opacity-heading">
-            <div>
-              <div className="hud-control-title">Widget opacity</div>
-              <div className="hud-control-caption hud-body-copy">{widgetTheme === 'high-contrast' ? 'High contrast keeps the widget fully opaque. Your opacity setting applies to other themes.' : 'Preview the bookmark, then save to keep this opacity.'}</div>
+        <div ref={displayRef} id="widget-display">
+          {runtimeState.platform.operatingSystem === 'macos' && (
+            <label className="hud-toggle-row no-drag">
+              <div>
+                <div className="hud-control-title">Show widget over full-screen apps</div>
+                <div className="hud-control-caption hud-body-copy" id="fullscreen-widget-description">Saved immediately.</div>
+              </div>
+              <span className={`hud-switch ${showWidgetOverFullScreenApps ? 'is-on' : ''}`}>
+                <input
+                  type="checkbox"
+                  aria-label="Show widget over full-screen apps"
+                  aria-describedby="fullscreen-widget-description"
+                  checked={showWidgetOverFullScreenApps}
+                  disabled={fullScreenBusy}
+                  onChange={(event) => {
+                    const enabled = event.target.checked;
+                    setFullScreenBusy(true);
+                    void runImmediateChange(() => onFullScreenVisibilityChange(enabled))
+                      .finally(() => setFullScreenBusy(false));
+                  }}
+                />
+                <span className="hud-switch-thumb" />
+              </span>
+            </label>
+          )}
+
+          <label className="hud-field hud-opacity-field no-drag">
+            <div className="hud-opacity-heading">
+              <div>
+                <div className="hud-control-title">Widget opacity</div>
+                <div className="hud-control-caption hud-body-copy">{widgetTheme === 'high-contrast' ? 'High contrast keeps the widget fully opaque. Your opacity setting applies to other themes.' : 'Preview the widget, then save to keep this opacity.'}</div>
+              </div>
+              <output htmlFor="speakeasy-widget-opacity">{widgetTheme === 'high-contrast' ? 100 : widgetOpacity}%</output>
             </div>
-            <output htmlFor="speakeasy-widget-opacity">{widgetTheme === 'high-contrast' ? 100 : widgetOpacity}%</output>
-          </div>
-          <input
-            id="speakeasy-widget-opacity"
-            className="hud-opacity-control"
-            type="range"
-            disabled={widgetTheme === 'high-contrast'}
-            min="30"
-            max="90"
-            step="5"
-            value={widgetOpacity}
-            aria-valuetext={`${widgetTheme === 'high-contrast' ? 100 : widgetOpacity}% opacity`}
-            onInput={(event) => onWidgetOpacityChange(Number(event.currentTarget.value))}
-          />
-        </label>
+            <input
+              id="speakeasy-widget-opacity"
+              className="hud-opacity-control"
+              type="range"
+              disabled={widgetTheme === 'high-contrast'}
+              min="30"
+              max="90"
+              step="5"
+              value={widgetOpacity}
+              aria-valuetext={`${widgetTheme === 'high-contrast' ? 100 : widgetOpacity}% opacity`}
+              onInput={(event) => onWidgetOpacityChange(Number(event.currentTarget.value))}
+            />
+          </label>
 
-        <div className="hud-field no-drag settings-size">
-          <div>
-            <div className="hud-control-title">Widget size</div>
-            <div className="hud-control-caption">Saved immediately.</div>
-          </div>
-          <div className="hud-size-group" role="group" aria-label="Widget size">
-            {WIDGET_SIZE_OPTIONS.map((option) => {
-              const selected = option.id === widgetSize;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  className={`hud-size-button ${selected ? 'is-selected' : ''}`}
-                  aria-pressed={selected}
-                  onClick={() => void runImmediateChange(() => onWidgetSizeChange(option.id))}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="hud-field no-drag">
-          <div className="hud-control-title">Theme</div>
-          <p className="hud-control-caption">Applies to the widget and all settings. Saved immediately.</p>
-          <div className="hud-theme-grid" role="group" aria-label="Theme">
-            {WIDGET_THEME_OPTIONS.map((option) => {
-              const selected = option.id === widgetTheme;
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  className={`hud-theme-button ${selected ? 'is-selected' : ''}`}
-                  aria-pressed={selected}
-                  onClick={() => void runImmediateChange(() => onWidgetThemeChange(option.id))}
-                  aria-label={option.label}
-                  title={option.description}
-                >
-                  <ThemePreview theme={option} />
-                  {selected && <CheckIcon className="theme-selected-mark" aria-hidden="true" />}
-                  <span className="hud-theme-label">{option.label}</span>
-                </button>
-              );
-            })}
+          <div className="hud-field no-drag">
+            <div className="hud-control-title">Theme</div>
+            <p className="hud-control-caption">Applies to the widget and all settings. Saved immediately.</p>
+            <div className="hud-theme-grid" role="group" aria-label="Theme">
+              {WIDGET_THEME_OPTIONS.map((option) => {
+                const selected = option.id === widgetTheme;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className={`hud-theme-button ${selected ? 'is-selected' : ''}`}
+                    aria-pressed={selected}
+                    onClick={() => void runImmediateChange(() => onWidgetThemeChange(option.id))}
+                    aria-label={option.label}
+                    title={option.description}
+                  >
+                    {category === 'appearance' && <ThemePreview theme={option} animation={widgetAnimation} />}
+                    {selected && <CheckIcon className="theme-selected-mark" aria-hidden="true" />}
+                    <span className="hud-theme-label">{option.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </section>

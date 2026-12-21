@@ -7,9 +7,10 @@ import { SpeakeasyError } from './errors.js';
 import { runLocalStoreMigrations } from './store-migrations.js';
 import { EMPTY_DICTATION_STATS, type DictationStats } from '../shared/dictation-stats.js';
 import { DEFAULT_HOTKEY_ID, isHotkeyId } from '../shared/hotkeys.js';
+import { DEFAULT_WIDGET_ANIMATION } from '../shared/widget-animations.js';
 import { DEFAULT_WIDGET_SIZE_ID, isWidgetSizeId } from '../shared/widget-sizes.js';
 import { DEFAULT_WIDGET_THEME_ID, normalizeWidgetThemeId } from '../shared/widget-themes.js';
-import type { SpeakeasySettings } from '../shared/types.js';
+import { resolveWidgetPreferences, type SpeakeasySettings } from '../shared/types.js';
 
 export interface AppStoreSchema extends SpeakeasySettings {
   localSchemaVersion?: number;
@@ -60,6 +61,8 @@ export const getStore = (): Store<AppStoreSchema> => {
         cleanupStrength: 'minimal',
         widgetForm: 'pill',
         widgetSize: DEFAULT_WIDGET_SIZE_ID,
+        widgetAnimation: DEFAULT_WIDGET_ANIMATION,
+        // Leave widgetScale absent until we can read the user's legacy size.
         widgetTheme: DEFAULT_WIDGET_THEME_ID,
         widgetOpacity: 90,
         showWidgetOverFullScreenApps: true,
@@ -108,6 +111,12 @@ export const getStore = (): Store<AppStoreSchema> => {
     if (!isWidgetSizeId(store.get('widgetSize'))) {
       store.set('widgetSize', DEFAULT_WIDGET_SIZE_ID);
     }
+
+    const animation = store.get('widgetAnimation');
+    const scale = store.get('widgetScale');
+    const widget = resolveWidgetPreferences(animation, scale, store.get('widgetSize'));
+    if (animation !== widget.widgetAnimation) store.set('widgetAnimation', widget.widgetAnimation);
+    if (scale !== widget.widgetScale) store.set('widgetScale', widget.widgetScale);
 
     // Migrate any legacy plaintext key first, then seed an encrypted default
     // (dev only — getDefaultGroqApiKey is a no-op in packaged builds since

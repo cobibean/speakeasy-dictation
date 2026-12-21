@@ -68,11 +68,12 @@ checks for updates; choose **Update and restart** to install an available update
 
 ## How it works
 
-- Click the paper plane at the edge of your screen to open settings. Choose
-  **Dictation** to change the hold key or **Appearance** to customize the widget.
-- When you start dictating, a small paper plane appears near your pointer.
-  Its trail responds to your voice in real time. This effect, called
-  **Slipstream**, runs on your Mac using the same microphone stream as dictation.
+- Open **Settings → Appearance** to pick a pixel animation and adjust its size
+  from 50% to 200%. Choose from the original **Talkback** and 15 more designs.
+  **Chatter (T02)** is the default.
+- While you dictate, the animation near your pointer responds to your voice in
+  real time. It uses the dictation microphone stream on your Mac. Turn on
+  macOS **Reduce motion** for a still indicator.
 - Hold **Right Option** (configurable), speak, release. speakeasy. transcribes
   with Groq Whisper Large v3 Turbo and types the result into the active text
   field in this source-built BYOK edition. Hosted streaming uses Deepgram instead. Internet is required; recordings are up to 5 minutes; English.

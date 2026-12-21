@@ -78,8 +78,8 @@ npm run dev
 
 This rebuilds both parts, downloads Electron's runtime if needed, and starts
 Electron. Keep the terminal open while using the app. If there is no saved
-key, the app opens **Groq API key**. To return there later, click the paper
-plane at the edge of your screen or open **Settings** from the menu bar, then
+key, the app opens **Groq API key**. To return there later, click the widget
+at the edge of your screen or open **Settings** from the menu bar, then
 choose **Groq API key**. Older builds put this field under **Account & billing**.
 
 Create a key in the [Groq console](https://console.groq.com/keys), paste it
@@ -118,9 +118,15 @@ In **Settings → Dictation**, changes to **Hotkey** take effect immediately.
 After adjusting **Polish before paste** or **Cleanup strength**, choose
 **Save changes**. Selecting a **Workflow preset** turns Polish back on.
 
-Look for a small paper plane near the spot where your pointer was when you
-pressed the key. Its trail moves with your voice. If you use macOS **Reduce
-motion** or the high-contrast theme, the plane stays still.
+In **Settings → Appearance**, choose a pixel animation from the grid.
+**Chatter (T02)** is the default. The picker includes the original **Talkback**
+and 15 more designs. Use **Widget size** to scale it from 50% to 200% in
+5% steps. The size saves automatically when you release the slider. Choose
+**Replay** to preview the animation without using the microphone.
+
+Try another dictation and pause between words. The widget near your pointer
+responds to your voice in real time. With macOS **Reduce motion** or the
+high-contrast theme, the widget and its preview stay still.
 
 In supported text fields, a brief gold highlight shows where your words landed
 without changing their formatting. It only appears when macOS can locate the
