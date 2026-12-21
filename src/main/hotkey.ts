@@ -2,7 +2,13 @@ import { createCaptureId } from '../shared/latency.js';
 import { rememberMacPasteTarget } from './native-macos-paste.js';
 import { globalShortcut, systemPreferences } from 'electron';
 import { uIOhook, UiohookKey } from 'uiohook-napi';
-import { getOverlayWindow, sendOverlayStatus, showOverlayWindow } from './overlay.js';
+import {
+  clearPendingOverlayPointer,
+  getOverlayWindow,
+  openOverlayPanel,
+  rememberOverlayPointer,
+  showOverlayWindow
+} from './overlay.js';
 import { getOnboardingWindow } from './onboarding-window.js';
 import { IPC_CHANNELS } from '../shared/ipc-channels.js';
 import {
@@ -26,6 +32,7 @@ let uiohookListening = false;
 let registrationMode: 'push-to-hold' | 'toggle' | 'unavailable' = 'unavailable';
 export type HotkeyCaptureTarget =
   | 'overlay'
+  | 'api-key'
   | 'onboarding-practice'
   | 'verification'
   | 'inactive';
@@ -56,6 +63,11 @@ const holdKeyState = createHoldKeyState(() => activeKeycode);
 const startRecording = (): void => {
   if (isRecording) return;
   if (captureTarget === 'inactive') return;
+  // A missing key is recoverable before opening a mic or saving a paste target.
+  if (captureTarget === 'api-key') {
+    openOverlayPanel('account');
+    return;
+  }
 
   isRecording = true;
   debugLog('Hotkey held: recording start');
@@ -64,10 +76,12 @@ const startRecording = (): void => {
     return;
   }
   const captureId = createCaptureId();
+  if (captureTarget === 'overlay') rememberOverlayPointer(captureId);
   if (captureTarget === 'overlay' && process.platform === 'darwin') rememberMacPasteTarget(captureId);
   if (captureTarget === 'overlay') {
+    // The renderer announces listening only after the capture gate accepts
+    // this hold and the recorder actually starts.
     showOverlayWindow();
-    sendOverlayStatus('listening');
   }
 
   const target = captureTarget === 'overlay'
@@ -90,6 +104,7 @@ const stopRecording = (reason: RecordingStopReason): void => {
   if (!isRecording) return;
 
   isRecording = false;
+  if (captureTarget === 'overlay') clearPendingOverlayPointer();
   debugLog(`Recording stop: reason=${reason} target=${captureTarget}`);
 
   if (captureTarget === 'verification') {

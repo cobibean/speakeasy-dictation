@@ -1,0 +1,98 @@
+/* Shared between the standalone settings window, overlay and first run.
+   Existing named palettes keep their own surfaces and action colors. */
+:root {
+  --flight-ink: #183858;
+  --flight-sky: #28698e;
+  --flight-red: #b33828;
+  --flight-gold: #e4a330;
+  --flight-paper: #fffaf0;
+  --flight-wash: #e8f2f5;
+  --flight-muted: #556778;
+  --flight-rule: #ced9dc;
+  --flight-title: "Newsreader", Georgia, serif;
+  --flight-body: "Manrope", system-ui, sans-serif;
+}
+
+:root[data-widget-theme]:not([data-widget-theme="paper-ink"]) {
+  --flight-ink: var(--theme-text);
+  --flight-paper: var(--theme-surface);
+  --flight-wash: var(--theme-selected);
+  --flight-muted: var(--theme-muted);
+  --flight-rule: var(--theme-border);
+  --flight-sky: var(--theme-accent);
+  --flight-red: var(--theme-accent);
+  --flight-gold: var(--theme-signal);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-widget-theme]) {
+    --flight-ink: #fff4dc;
+    --flight-sky: #9cd9ff;
+    --flight-red: #ffa287;
+    --flight-gold: #ffd381;
+    --flight-paper: #112b41;
+    --flight-wash: #203f56;
+    --flight-muted: #c3d4dc;
+    --flight-rule: #516678;
+  }
+}
+
+.paper-plane {
+  display: block;
+  flex-shrink: 0;
+  overflow: visible;
+  forced-color-adjust: none;
+}
+
+@media (forced-colors: active) {
+  :root {
+    --flight-ink: CanvasText;
+    --flight-sky: LinkText;
+    --flight-red: CanvasText;
+    --flight-gold: Highlight;
+    --flight-paper: Canvas;
+    --flight-wash: Canvas;
+    --flight-muted: CanvasText;
+    --flight-rule: CanvasText;
+  }
+}
+
+:is(.cursor-spine-widget, .settings-header) .spine-settings-brand > img {
+  width: 154px;
+  height: auto;
+  padding: 0;
+  background: none;
+}
+
+.spine-header-flight {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.spine-header-wake {
+  width: min(90%, 158px);
+  height: 22px;
+  color: var(--flight-sky, var(--theme-muted));
+  fill: currentColor;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: -10px;
+  margin-top: 4px;
+}
+
+.spine-header-plane {
+  display: block;
+  width: 39px;
+  height: 29px;
+  flex: none;
+}
+
+html[data-theme-tone="dark"] .spine-header-plane path[stroke] {
+  stroke: #88b6cc;
+  stroke-width: 1.1;
+}

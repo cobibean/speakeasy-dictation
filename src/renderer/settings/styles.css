@@ -1,5 +1,6 @@
 @import "../ui/hud.css";
 @import "../ui/quiet-index.css";
+@import "../ui/slipstream-theme.css";
 
 @tailwind base;
 @tailwind components;
@@ -7,19 +8,16 @@
 
 html,
 body,
-#root {
+#root,
+.settings-root {
   height: 100%;
   margin: 0;
-  --settings-display-font: var(--font-display, "Fraunces", Georgia, "Times New Roman", serif);
-  --settings-body-font: var(--font-body, "Newsreader", Georgia, "Times New Roman", serif);
-  --settings-mono-font: var(--font-mono, "Spline Sans Mono", ui-monospace, Menlo, Monaco, Consolas, monospace);
 }
 
-body {
-  background: var(--hud-body-bg);
-  color: var(--hud-text);
-  margin: 0;
-  font-family: var(--settings-body-font);
+.settings-root {
+  color: var(--flight-ink);
+  background: var(--flight-wash);
+  font-family: var(--flight-body);
 }
 
 button,
@@ -28,42 +26,27 @@ select {
   font: inherit;
 }
 
-.settings-root {
-  height: 100%;
-  padding: 0;
-  color: var(--theme-text);
-  background: var(--theme-surface);
-}
-
 .settings-shell {
-  height: 100%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   max-width: 900px;
+  height: 100%;
   margin: 0 auto;
-  border: 1px solid rgb(var(--hud-accent-rgb) / 0.18);
-  border-radius: 0;
-  background: var(--theme-surface);
-  box-shadow: var(--hud-shadow), var(--hud-inner-top), var(--hud-inner-bottom);
+  background: var(--flight-paper);
+  border-inline: 1px solid var(--flight-rule);
   overflow: hidden;
 }
 
 .settings-header {
-  display: none;
-}
-
-.settings-kicker {
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: none;
-  color: var(--hud-text-dim);
-  font-family: var(--settings-mono-font);
-  line-height: 1.15;
+  display: flex;
+  align-items: center;
+  height: clamp(56px, 11vh, 80px);
+  gap: 20px;
+  padding: 0 26px;
+  border-bottom: 1px solid var(--flight-rule);
 }
 
 .settings-header h1 {
-  font-family: var(--settings-display-font);
-  margin: 8px 0 0;
-  font-size: 30px;
-  font-weight: 560;
-  letter-spacing: 0;
-  line-height: 1.05;
+  margin: 0;
+  font: 700 14px/1.4 var(--flight-body);
 }

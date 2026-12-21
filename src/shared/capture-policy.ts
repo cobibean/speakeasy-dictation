@@ -1,7 +1,9 @@
+import { isCaptureId } from './latency.js';
 import type { AudioCapturePayload } from './types.js';
 
 export const MAX_CAPTURE_DURATION_MS = 5 * 60 * 1000;
 export const MAX_CAPTURE_AUDIO_BYTES = 64 * 1024 * 1024;
+export const STREAMING_PCM_MIME_TYPE = 'audio/pcm;rate=16000';
 
 const ALLOWED_CAPTURE_MIME_TYPES = new Set([
   'audio/webm',
@@ -18,14 +20,29 @@ export type CapturePayloadValidation =
   | { valid: false; reason: string };
 
 export const validateAudioCapturePayload = (
-  payload: unknown
+  payload: unknown,
+  hasActiveStream?: (captureId: string) => boolean
 ): CapturePayloadValidation => {
   if (typeof payload !== 'object' || payload === null) {
     return { valid: false, reason: 'Capture payload is missing.' };
   }
 
   const candidate = payload as Partial<AudioCapturePayload>;
-  if (!(candidate.audioBuffer instanceof ArrayBuffer) || candidate.audioBuffer.byteLength === 0) {
+  if (candidate.streaming !== undefined && typeof candidate.streaming !== 'boolean') {
+    return { valid: false, reason: 'Invalid capture mode.' };
+  }
+  if (candidate.streaming && (!isCaptureId(candidate.captureId) || !hasActiveStream?.(candidate.captureId))) {
+    return { valid: false, reason: 'The live capture is unavailable.' };
+  }
+  if (!(candidate.audioBuffer instanceof ArrayBuffer)) {
+    return { valid: false, reason: 'Invalid capture audio.' };
+  }
+  // A stream already sent PCM over STREAM_APPEND. Its final IPC carries no
+  // second audio recording. Batch and Practice must still carry real bytes.
+  if (candidate.streaming && candidate.audioBuffer.byteLength !== 0) {
+    return { valid: false, reason: 'Unexpected audio at the end of a live capture.' };
+  }
+  if (!candidate.streaming && candidate.audioBuffer.byteLength === 0) {
     return { valid: false, reason: 'Capture audio is empty.' };
   }
   if (candidate.audioBuffer.byteLength > MAX_CAPTURE_AUDIO_BYTES) {
@@ -41,7 +58,9 @@ export const validateAudioCapturePayload = (
   }
   if (
     typeof candidate.mimeType !== 'string' ||
-    !ALLOWED_CAPTURE_MIME_TYPES.has(candidate.mimeType.toLowerCase())
+    (candidate.streaming
+      ? candidate.mimeType !== STREAMING_PCM_MIME_TYPE
+      : !ALLOWED_CAPTURE_MIME_TYPES.has(candidate.mimeType.toLowerCase()))
   ) {
     return { valid: false, reason: 'Capture audio format is unsupported.' };
   }

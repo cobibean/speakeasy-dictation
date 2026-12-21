@@ -1,5 +1,6 @@
 import type { WidgetPosition } from '../shared/types.js';
 import type { OverlayAttachment, OverlayLayoutPayload } from '../shared/types.js';
+import { SLIPSTREAM_LAYOUT } from '../shared/quiet-widget-layout.js';
 
 export interface WorkArea {
   x: number;
@@ -54,6 +55,20 @@ export const fitOverlayToWorkArea = (
 };
 
 const clampUnit = (value: number): number => Math.min(1, Math.max(0, value));
+
+// Electron's screen points and work areas are already in device-independent
+// pixels. Flip beside the pointer before clamping, including above-left displays.
+export const getPointerOverlayBounds = (point: WidgetPosition, area: WorkArea): WorkArea => {
+  const { width, height } = SLIPSTREAM_LAYOUT;
+  const right = point.x + 13;
+  const below = point.y + 16;
+  const fitted = fitOverlayToWorkArea({
+    x: right + width + 4 <= area.x + area.width ? right : point.x - width - 13,
+    y: below + height <= area.y + area.height ? below : point.y - height - 16
+  }, width, height, area, { top: 0, right: 0, bottom: 0, left: 0 });
+  return { ...fitted.position, width: fitted.width, height: fitted.height };
+};
+
 const TRAVEL_GUTTER = 8;
 
 // Inverse of getAttachedOverlayPosition for an actual native window position.

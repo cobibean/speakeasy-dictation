@@ -1,4 +1,4 @@
-import { beginStreamingCapture, appendStreamingCapture, cancelStreamingCapture, cancelAllStreamingCaptures } from './streaming-capture.js';
+import { beginStreamingCapture, hasStreamingCapture, appendStreamingCapture, cancelStreamingCapture, cancelAllStreamingCaptures } from './streaming-capture.js';
 import { takeMacPasteTarget, forgetMacPasteTarget } from './native-macos-paste.js';
 import { isPasteFocusRecovery } from './paste-executor.js';
 import { CaptureUsageGuard } from './capture-usage-guard.js';
@@ -73,6 +73,7 @@ import {
   sendRecordingRecovery,
   showOverlayWindow,
   setOverlayLayout,
+  setOverlayMousePassthrough,
   setOverlayFullScreenVisibility
 } from './overlay.js';
 import {
@@ -106,7 +107,7 @@ import {
   updateUsageState
 } from './runtime-state.js';
 import { getStore, getGroqApiKey, setGroqApiKey } from './store.js';
-import { createTray } from './tray.js';
+import { createTray, updateTrayDestination } from './tray.js';
 import { initializeUpdater, checkForUpdates, openUpdateDownload, installUpdate } from './updater.js';
 import { debugLog } from './logger.js';
 import {
@@ -115,6 +116,7 @@ import {
   shouldRecoverHotkeyOnPowerEvents
 } from './app-lifecycle.js';
 import {
+  selectOssStartup,
   selectStartupDestination,
   type ProtocolWake
 } from './startup-router.js';
@@ -274,6 +276,7 @@ const routeStartupSurface = ({
         : 'complete'
   });
 
+  updateTrayDestination(destination === 'onboarding');
   if (destination === 'onboarding') {
     hideOverlayWindow();
     const window = showOnboardingWindow({ protocolWake });
@@ -301,6 +304,16 @@ const routeStartupSurface = ({
     if (protocolWake) {
       debugLog('Opaque product protocol wake routed to the Onboarding Window');
     }
+    return;
+  }
+
+  if (config.capabilities.byoApiKey) {
+    const { target, panel } = selectOssStartup(
+      Boolean(getGroqApiKey().trim()), openSettings, getHotkeyMode() !== 'unavailable'
+    );
+    setHotkeyCaptureTarget(target);
+    if (panel) openOverlayPanel(panel);
+    else showOverlayWindow({ active: false });
     return;
   }
 
@@ -790,7 +803,7 @@ const bootstrap = async (): Promise<void> => {
     applyContentSecurityPolicy();
     createTray({
       appName: config.appName,
-      openLabel: 'Open setup',
+      openLabel: 'Open setup…',
       onOpenSettings: () => {
         if (
           hostedSetupState.setup.destination === 'hud' &&
@@ -1495,7 +1508,13 @@ const bootstrap = async (): Promise<void> => {
         }
       } else if (allowedKey === 'groqApiKey') {
         // Encrypted at rest via safeStorage; never written as plaintext. Item 4.
-        setGroqApiKey(value as string);
+        const key = (value as string).trim();
+        setGroqApiKey(key);
+        setHotkeyCaptureTarget(key ? 'overlay' : 'api-key');
+        if (key && getRuntimeState().diagnostics.lastErrorCode === 'missing-api-key') {
+          resetLastErrorCode();
+          sendOverlayStatus('idle');
+        }
       } else {
         getStore().set(allowedKey, value as SpeakeasySettings[AllowedSettingKey]);
       }
@@ -1568,16 +1587,16 @@ const bootstrap = async (): Promise<void> => {
     await openUpdateDownload();
   });
 
-  ipcMain.handle(IPC_CHANNELS.OVERLAY_LAYOUT_SET, (_event, payload) => {
+  const isOverlaySender = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => event.sender === getOverlayWindow()?.webContents;
+  ipcMain.handle(IPC_CHANNELS.OVERLAY_LAYOUT_SET, (event, payload) => {
+    if (!isOverlaySender(event) || !payload) return;
     setOverlayLayout(payload);
   });
   ipcMain.handle(IPC_CHANNELS.OVERLAY_MOUSE_PASSTHROUGH, (event, ignore: unknown) => {
-    const overlay = getOverlayWindow();
-    if (typeof ignore !== 'boolean' || !overlay || event.sender !== overlay.webContents) return;
-    overlay.setIgnoreMouseEvents(ignore, { forward: true });
+    if (!isOverlaySender(event) || typeof ignore !== 'boolean') return;
+    setOverlayMousePassthrough(ignore);
   });
 
-  const isOverlaySender = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) => event.sender === getOverlayWindow()?.webContents;
   ipcMain.handle(IPC_CHANNELS.STREAM_BEGIN, (event, captureId: unknown) => {
     if (!isOverlaySender(event) || !isCaptureId(captureId)) throw new SpeakeasyError('transcription-failed', 'Invalid live capture.');
     return beginStreamingCapture(captureId);
@@ -1592,8 +1611,9 @@ const bootstrap = async (): Promise<void> => {
   app.on('before-quit', cancelAllStreamingCaptures);
   getOverlayWindow()?.webContents.on('render-process-gone', cancelAllStreamingCaptures);
 
-  ipcMain.handle(IPC_CHANNELS.CAPTURE_PROCESS, async (_event, payload: AudioCapturePayload) => {
-    const validation = validateAudioCapturePayload(payload);
+  ipcMain.handle(IPC_CHANNELS.CAPTURE_PROCESS, async (event, payload: AudioCapturePayload) => {
+    if (!isOverlaySender(event)) throw new SpeakeasyError('transcription-failed', 'Invalid capture source.');
+    const validation = validateAudioCapturePayload(payload, hasStreamingCapture);
     if (!validation.valid) {
       if (isCaptureId(payload?.captureId)) cancelStreamingCapture(payload.captureId);
       supportLog('capture.failed', { stage: 'validation', code: 'transcription-failed' });
@@ -1622,7 +1642,7 @@ const bootstrap = async (): Promise<void> => {
       if (config.capabilities.byoApiKey && !settings.groqApiKey) {
         setLastErrorCode('missing-api-key');
         broadcastStatus('error');
-        openOverlayPanel();
+        openOverlayPanel('account');
         throw new SpeakeasyError('missing-api-key', 'Missing Groq API key.');
       }
 
@@ -1662,6 +1682,9 @@ const bootstrap = async (): Promise<void> => {
         if (finalTranscript) {
           sendFinalTranscript(finalTranscript);
         }
+        // A discarded or empty result also resolves. Only a completed paste
+        // request should finish the flight. This is not an insertion receipt.
+        return Boolean(finalTranscript);
       } catch (error) {
         const errorCode = toErrorCode(error, 'transcription-failed');
         if (
@@ -1677,6 +1700,9 @@ const bootstrap = async (): Promise<void> => {
         setLastErrorCode(errorCode);
         broadcastStatus(errorCode === 'microphone-denied' ? 'microphone-denied' : 'error');
 
+        if (config.capabilities.byoApiKey && errorCode === 'missing-api-key') {
+          openOverlayPanel('account');
+        }
         if (errorCode === 'auth-required') {
           updateAuthState({
             status: 'signed-out',
@@ -1792,7 +1818,7 @@ app.on('second-instance', (_event, argv) => {
     return;
   }
 
-  openOverlayPanel();
+  routeStartupSurface({ openSettings: true });
 });
 
 // A tray app intentionally remains available after its last window closes on

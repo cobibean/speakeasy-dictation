@@ -42,8 +42,8 @@ export type WidgetThemeOption = ReturnType<typeof defineTheme>;
 
 /** One palette per theme. CSS, picker miniatures and previews consume these roles. */
 export const WIDGET_THEME_OPTIONS: readonly WidgetThemeOption[] = [
-  defineTheme({ id: 'paper-ink', label: 'speakeasy.', description: 'Paper, aubergine & coral', dark: false,
-    surface: '#fbf7f1', inset: '#f6f0e7', text: '#24152e', widget: '#24152e', symbol: '#f6f0e7', signal: '#e06954', accentText: '#ad3325' }),
+  defineTheme({ id: 'paper-ink', label: 'speakeasy.', description: 'Cream paper, blue ink & airmail red', dark: false,
+    surface: '#fffaf0', inset: '#f6efe1', text: '#183858', widget: '#183858', symbol: '#fffaf0', signal: '#ff7652', accentText: '#b33828' }),
   defineTheme({ id: 'noir-brass', label: 'noir brass', description: 'Warm black & brass', dark: true,
     surface: '#1f1810', inset: '#15100c', text: '#f3e9d8', widget: '#15100c', symbol: '#f3e9d8', signal: '#d8a14a', accentText: '#d8a14a' }),
   defineTheme({ id: 'ivory-cellar', label: 'ivory cellar', description: 'Ivory & warm brown', dark: false,

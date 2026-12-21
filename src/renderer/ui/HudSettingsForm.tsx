@@ -1,7 +1,8 @@
+import { prepareSupportSubmission } from './settings-draft';
 import ThemePreview from './ThemePreview';
 import { useAuthResendCooldown } from '../use-auth-resend-cooldown';
 import { CheckIcon } from '@radix-ui/react-icons';
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useLayoutEffect, useRef, useState, type JSX } from 'react';
 import type {
   CleanupStrength,
   ProductSupportCategory,
@@ -24,13 +25,40 @@ import {
 
 import { WORKFLOW_PRESETS } from '../../shared/workflow-presets';
 import type { SettingsCategory } from '../../shared/types';
+import './slipstream-settings.css';
 
+const categoryIcons: Record<SettingsCategory, JSX.Element> = {
+  dictation: <><rect x="9" y="2.5" width="6" height="12" rx="3" /><path d="M5 10.5a7 7 0 0 0 14 0M12 18v3.5M9 21.5h6" /></>,
+  appearance: <><circle cx="12" cy="12" r="4.5" /><path d="M12 2v2.3m0 15.4V22M2 12h2.3m15.4 0H22M5 5l1.7 1.7m10.6 10.6L19 19M5 19l1.7-1.7M17.3 6.7 19 5" /></>,
+  account: <><rect x="2" y="5" width="20" height="14" rx="3" /><path d="M2 10h20M6 15h4" /></>,
+  help: <><circle cx="12" cy="12" r="9.4" /><circle cx="12" cy="12" r="4" /><path d="m5.4 5.4 3.8 3.8m5.6 5.6 3.8 3.8m0-13.2-3.8 3.8m-5.6 5.6-3.8 3.8" /></>
+};
+
+function PaperHills() {
+  return (
+    <svg className="settings-hills" viewBox="0 0 184 116" aria-hidden="true">
+      <circle cx="125" cy="39" r="21" fill="var(--flight-gold)" />
+      <g fill="var(--flight-paper)">
+        <path d="M12 27a7 7 0 0 1 7-5 12 12 0 0 1 23 1 6 6 0 0 1 6 4Z" />
+        <path d="M136 48a6 6 0 0 1 6-4 8 8 0 0 1 15-1 5 5 0 0 1 7 5Z" />
+      </g>
+      <path fill="var(--flight-sky)" fillOpacity=".27" d="M0 76 35 55l12 11 39-29 20 21 12-5 26 19 40-28v72H0Z" />
+      <path fill="var(--flight-paper)" d="m63 54 23-17 20 21-17-8-5 4-4-5Z" />
+      <path fill="var(--flight-sky)" fillOpacity=".63" d="M0 82 50 42l56 41 22-9 56 19v23H0Z" />
+      <path fill="var(--flight-sky)" d="m0 82 50-40-21 47L0 99Z" />
+      <path fill="var(--flight-paper)" d="m31 57 19-15 23 17-17-6-4 5-6-4-6 6-1-5Z" />
+      <path fill="var(--flight-ink)" fillOpacity=".7" d="m184 53-29 21-11-4-45 24-33 22h118Z" />
+      <path fill="var(--flight-sky)" d="M0 69q48 10 116 47H0Z" />
+      <path fill="var(--flight-ink)" d="M0 85 35 95l5-19 6 22 7 2 4-13 4 15 21 6 19-5 5-14 4 12 7-2 7-24 6 20 21-7 4-14 5 11 24-7v38H0Z" />
+      <path fill="var(--flight-paper)" d="m80 104 18-6 6-9 11 7-16 5 23-2-33 8 22 9H63l22-8Z" />
+    </svg>
+  );
+}
 
 interface HudSettingsFormProps {
   categoryRequest?: { category: SettingsCategory };
   apiKey: string;
   productAuthEmail: string;
-  showApiKey: boolean;
   hasApiKey: boolean;
   dictationSounds: boolean;
   onDictationSoundsChange: (enabled: boolean) => Promise<void>;
@@ -47,7 +75,6 @@ interface HudSettingsFormProps {
   authBusy: boolean;
   onApiKeyChange: (value: string) => void;
   onProductAuthEmailChange: (value: string) => void;
-  onToggleApiKeyVisibility: () => void;
   onPolishBeforePasteChange: (value: boolean) => void;
   onCleanupStrengthChange: (value: CleanupStrength) => void;
   onHotkeyChange: (value: string) => void;
@@ -76,7 +103,6 @@ const HudSettingsForm = ({
   categoryRequest,
   apiKey,
   productAuthEmail,
-  showApiKey,
   hasApiKey,
   dictationSounds,
   onDictationSoundsChange,
@@ -93,7 +119,6 @@ const HudSettingsForm = ({
   authBusy,
   onApiKeyChange,
   onProductAuthEmailChange,
-  onToggleApiKeyVisibility,
   onPolishBeforePasteChange,
   onCleanupStrengthChange,
   onHotkeyChange,
@@ -120,12 +145,17 @@ const HudSettingsForm = ({
     catch { setBillingError('Checkout could not open. Please try again.'); }
     finally { setBillingBusy(false); }
   };
-  const [category, setCategory] = useState('dictation');
+  const [category, setCategory] = useState<SettingsCategory>(categoryRequest?.category ?? 'dictation');
+  const keyPreview = window.speakeasy?.designReview === true;
+  const [showApiKey, setShowApiKey] = useState(false);
   const paneRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (categoryRequest) setCategory(categoryRequest.category);
   }, [categoryRequest]);
-  useEffect(() => { paneRef.current?.scrollTo({ top: 0 }); }, [category]);
+  useLayoutEffect(() => {
+    setShowApiKey(false);
+    paneRef.current?.scrollTo({ top: 0 });
+  }, [category]);
   const [soundsBusy, setSoundsBusy] = useState(false);
   const [fullScreenBusy, setFullScreenBusy] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -162,6 +192,18 @@ const HudSettingsForm = ({
   const hotkeyOptions = getHotkeyOptionsForPlatform(
     runtimeState.platform.operatingSystem
   );
+  const binding = hotkeyOptions.find(option => option.id === hotkey);
+  const preset = WORKFLOW_PRESETS.find(option => polishBeforePaste && option.strength === cleanupStrength);
+  const categories: [SettingsCategory, string][] = [
+    ['dictation', 'Dictation'], ['appearance', 'Appearance'],
+    ['account', runtimeState.edition === 'oss' ? 'Groq API key' : 'Account & billing'],
+    ['help', updater.status === 'downloaded' ? 'Help & updates • Ready' : 'Help & updates']
+  ];
+  const save = async () => {
+    if (!isDirty || status === 'saving') return;
+    setSaveError('');
+    try { await onSave(); } catch { setSaveError('Could not save. Your edits are still here.'); }
+  };
   const recoveryStep = diagnostics.lastErrorCode === 'auth-required'
     ? 2
     : diagnostics.lastErrorCode === 'consent-required'
@@ -177,23 +219,35 @@ const HudSettingsForm = ({
             ? 8
           : null;
 
+  const clearAttachment = () => {
+    setDictatedContent('');
+    setAttachDictatedContent(false);
+    setAttachmentWarningAccepted(false);
+  };
+
+  const changeSupportCategory = (next: ProductSupportCategory) => {
+    clearAttachment();
+    setSupportCategory(next);
+  };
+
+  const submission = prepareSupportSubmission({
+    category: supportCategory,
+    message: supportMessage,
+    dictatedContent,
+    attachDictatedContent,
+    attachmentWarningAccepted
+  });
+
   const submitSupport = async (): Promise<void> => {
+    if (!submission) return;
     setSupportBusy(true);
     setSupportError('');
     try {
-      const receipt = await window.speakeasy?.submitSupportRequest({
-        category: supportCategory,
-        message: supportMessage,
-        dictatedContent,
-        attachDictatedContent,
-        attachmentWarningAccepted
-      });
+      const receipt = await window.speakeasy?.submitSupportRequest(submission);
       if (receipt) {
         setSupportReceipt(receipt);
         setSupportMessage('');
-        setDictatedContent('');
-        setAttachDictatedContent(false);
-        setAttachmentWarningAccepted(false);
+        clearAttachment();
       }
     } catch (error) {
       setSupportError(error instanceof Error ? error.message : 'Support request failed.');
@@ -242,22 +296,47 @@ const HudSettingsForm = ({
   };
 
   return (
-    <div className="hud-panel-content quiet-settings no-drag">
-      <nav className="quiet-settings-nav" aria-label="Settings categories">
-        {[
-          ['dictation', 'Dictation'], ['appearance', 'Appearance'],
-          ['account', 'Account & billing'], ['help', updater.status === 'downloaded' ? 'Help & updates • Ready' : 'Help & updates']
-        ].map(([id, label]) => (
-          <button type="button" key={id} data-settings-category={id} aria-current={category === id ? 'page' : undefined}
-            onClick={() => setCategory(id)}>{label}</button>
-        ))}
-      </nav>
-      <div ref={paneRef} className="quiet-settings-pane" inert={status === 'saving'}>
+    <div className="hud-panel-content quiet-settings no-drag slipstream-settings">
+      <div className="settings-index">
+        <nav className="quiet-settings-nav" aria-label="Settings categories">
+          {categories.map(([id, label], index) => (
+            <button type="button" key={id} data-settings-category={id}
+              aria-current={category === id ? 'page' : undefined} aria-controls="settings-fields"
+              onClick={() => setCategory(id)}
+              onKeyDown={event => {
+                const count = categories.length;
+                const target = event.key === 'ArrowDown' ? (index + 1) % count
+                  : event.key === 'ArrowUp' ? (index + count - 1) % count
+                  : event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : null;
+                if (target === null || event.altKey || event.ctrlKey || event.metaKey) return;
+                event.preventDefault();
+                setCategory(categories[target][0]);
+                event.currentTarget.parentElement?.querySelectorAll('button')[target]?.focus();
+              }}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                {id === 'account' && runtimeState.edition === 'oss'
+                  ? <><path d="M10 10a6 6 0 1 1 4 4l-3 3H8v3H4v-4Z" /><circle cx="16" cy="8" r="1" /></>
+                  : categoryIcons[id]}
+              </svg>
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="settings-landscape">
+          {binding && diagnostics.hotkeyMode !== 'unavailable' && (
+            <div className="settings-reminder">
+              <kbd key={hotkey}>{binding.label}</kbd>
+              <span>{diagnostics.hotkeyMode === 'toggle' ? 'Press to start or stop' : 'Hold to dictate'}</span>
+            </div>
+          )}
+          <PaperHills />
+        </div>
+      </div>
+      <div ref={paneRef} id="settings-fields" className="quiet-settings-pane" inert={status === 'saving'}>
       {capabilities.byoApiKey ? (
-        <section className="hud-section" hidden={category !== 'account'}>
+        <section className="hud-section settings-key" hidden={category !== 'account'}>
           <div className="hud-section-header">
             <div>
-              <div className="hud-section-kicker">Connection</div>
               <h2 className="hud-section-title">Groq API key</h2>
             </div>
             <div
@@ -267,20 +346,28 @@ const HudSettingsForm = ({
             </div>
           </div>
 
-          <div className="hud-input-row">
+          <p className="hud-control-caption" id="settings-key-guide">
+            {keyPreview ? 'Key entry is disabled in this preview.' : <>Paste your key, then choose <strong>Save changes</strong>.</>} Groq uses this key to transcribe your speech.
+          </p>
+          <form className="hud-input-row" onSubmit={event => { event.preventDefault(); void save(); }}>
             <input
               id="speakeasy-groq-api-key"
               aria-label="Groq API key"
+              aria-describedby="settings-key-guide"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
               type={showApiKey ? 'text' : 'password'}
               value={apiKey}
               onChange={(event) => onApiKeyChange(event.target.value)}
               className="hud-input no-drag"
-              placeholder="gsk_..."
+              disabled={keyPreview}
+              placeholder={keyPreview ? 'Unavailable in preview' : 'gsk_...'}
             />
-            <button type="button" onClick={onToggleApiKeyVisibility} className="hud-inline-button no-drag">
+            <button type="button" aria-controls="speakeasy-groq-api-key" disabled={keyPreview} onClick={() => setShowApiKey(value => !value)} className="hud-inline-button no-drag">
               {showApiKey ? 'Hide' : 'Show'}
             </button>
-          </div>
+          </form>
 
           {runtimeState.edition === 'oss' ? (
             <div className="hud-static-card">
@@ -301,10 +388,9 @@ const HudSettingsForm = ({
       ) : null}
 
       {capabilities.productAuth ? (
-        <section className="hud-section" hidden={category !== 'account'}>
+        <section className="hud-section settings-account" hidden={category !== 'account'}>
           <div className="hud-section-header">
             <div>
-              <div className="hud-section-kicker">Account</div>
               <h2 className="hud-section-title">Your account</h2>
             </div>
             <div
@@ -353,13 +439,14 @@ const HudSettingsForm = ({
             ) : null}
           </form>}
 
-          <div className="hud-static-card" hidden={auth.status !== 'signed-in'}>
+          <div className="settings-ledger" hidden={auth.status !== 'signed-in'}>
+          <div className="hud-static-card">
             <div className="hud-control-title">Usage</div>
             <div className="hud-control-caption hud-body-copy">{getUsageLabel(usage)}</div>
             <div className="hud-control-caption hud-body-copy">{formatUsageReset(usage.resetAt)}</div>
           </div>
 
-          <div className="hud-static-card" role="status" aria-live="polite" hidden={auth.status !== 'signed-in'}>
+          <div className="hud-static-card" role="status" aria-live="polite">
             <div className="hud-control-title">
               {billing.plan === 'free' ? 'Free plan' : `${billing.plan === 'pro' ? 'Pro' : 'Standard'} plan`}
               {billing.cancelAtPeriodEnd && billing.currentPeriodEnd
@@ -383,6 +470,7 @@ const HudSettingsForm = ({
               </button>
             ) : null}
           </div>
+          </div>
 
           <div className="hud-inline-actions" hidden={auth.status !== 'signed-in'}>
             <button
@@ -397,9 +485,10 @@ const HudSettingsForm = ({
               <button
                 type="button"
                 onClick={() => {
-                  setSupportCategory('refund');
+                  changeSupportCategory('refund');
                   setCategory('help');
                   if (supportRef.current) supportRef.current.open = true;
+                  requestAnimationFrame(() => supportRef.current?.querySelector('select')?.focus());
                 }}
                 className="hud-inline-button no-drag"
               >
@@ -420,7 +509,7 @@ const HudSettingsForm = ({
             <div className="hud-field no-drag">
               <section aria-label="Available plans"><h3 className="hud-control-title">Choose your plan</h3>
               {BILLING_CATALOG.map((plan) => (
-                <div className="hud-static-card" key={plan.id}>
+                <div className="hud-static-card settings-plan" key={plan.id}>
                   <div className="hud-control-title">{plan.name} · {plan.price}</div>
                   <div className="hud-control-caption hud-body-copy">{plan.allowance}</div>
                   {plan.id !== 'free' && billing.plan === 'free' ? (
@@ -517,18 +606,17 @@ const HudSettingsForm = ({
       ) : null}
 
       <section className="hud-section quiet-dictation" hidden={category !== 'dictation'}>
+        <h2 className="hud-section-title">Dictation</h2>
         <div className="hud-field no-drag">
           <div className="hud-control-title">Workflow preset</div>
-          <div className="hud-control-caption hud-body-copy">
-            Sets Polish before paste and cleanup strength for the way you use speakeasy. Saved with your settings.
+          <div className="hud-control-caption hud-body-copy" id="preset-description" aria-live="polite">
+            {preset?.tip ?? 'Choose a preset to turn Polish back on.'}
           </div>
           <select
             aria-label="Workflow preset"
-            value={
-              polishBeforePaste
-                ? (WORKFLOW_PRESETS.find((preset) => preset.strength === cleanupStrength)?.id ?? 'custom')
-                : 'custom'
-            }
+            aria-describedby="preset-description"
+            title={preset?.label}
+            value={preset?.id ?? 'custom'}
             onChange={(event) => {
               const preset = WORKFLOW_PRESETS.find((option) => option.id === event.target.value);
               if (!preset) return;
@@ -538,21 +626,16 @@ const HudSettingsForm = ({
             className="hud-select"
           >
             {WORKFLOW_PRESETS.map((preset) => (
-              <option key={preset.id} value={preset.id}>{preset.label}</option>
+              <option key={preset.id} value={preset.id} title={preset.label}>{preset.label.split(' (')[0]}</option>
             ))}
             <option value="custom" disabled>Polish off</option>
           </select>
-          <div className="hud-control-caption hud-control-tip hud-body-copy">
-            {WORKFLOW_PRESETS.find((preset) =>
-              polishBeforePaste && preset.strength === cleanupStrength
-            )?.tip ?? 'Tune Polish and cleanup strength below.'}
-          </div>
         </div>
 
         <label className="hud-field no-drag">
           <div className="hud-control-title">Hotkey</div>
           <div className="hud-control-caption hud-body-copy">
-            Hold this key to record, release to transcribe. Changes apply immediately.
+            {diagnostics.hotkeyMode === 'toggle' ? 'Press once to start and again to stop.' : 'Hold to speak, release to transcribe.'} Changes apply immediately.
           </div>
           <select
             value={hotkey}
@@ -601,7 +684,9 @@ const HudSettingsForm = ({
 
         <label className="hud-field no-drag">
           <div className="hud-control-title">Cleanup strength</div>
-          <div className="hud-control-caption hud-body-copy">Remove filler and fix punctuation while preserving your meaning.</div>
+          <div className="hud-control-caption hud-body-copy">
+            {polishBeforePaste ? 'Choose how much Polish edits your words.' : 'This applies when Polish is on.'}
+          </div>
           <select
             value={cleanupStrength}
             onChange={(event) => onCleanupStrengthChange(event.target.value as CleanupStrength)}
@@ -614,11 +699,10 @@ const HudSettingsForm = ({
         </label>
       </section>
 
-      <section className="hud-section" hidden={category !== 'appearance'}>
+      <section className="hud-section settings-appearance" hidden={category !== 'appearance'}>
         <div className="hud-section-header">
           <div>
-            <div className="hud-section-kicker">Appearance</div>
-            <h2 className="hud-section-title">Make it comfortable</h2>
+            <h2 className="hud-section-title">Appearance</h2>
           </div>
         </div>
 
@@ -626,7 +710,7 @@ const HudSettingsForm = ({
           <label className="hud-toggle-row no-drag">
             <div>
               <div className="hud-control-title">Show widget over full-screen apps</div>
-              <div className="hud-control-caption hud-body-copy" id="fullscreen-widget-description">Keep the widget visible when another app is in full screen. Saved immediately.</div>
+              <div className="hud-control-caption hud-body-copy" id="fullscreen-widget-description">Saved immediately.</div>
             </div>
             <span className={`hud-switch ${showWidgetOverFullScreenApps ? 'is-on' : ''}`}>
               <input
@@ -651,7 +735,7 @@ const HudSettingsForm = ({
           <div className="hud-opacity-heading">
             <div>
               <div className="hud-control-title">Widget opacity</div>
-              <div className="hud-control-caption hud-body-copy">{widgetTheme === 'high-contrast' ? 'High contrast keeps the widget fully opaque. Your opacity setting applies to other themes.' : 'Preview the bookmark opacity. Save changes to keep it. Status and settings stay readable.'}</div>
+              <div className="hud-control-caption hud-body-copy">{widgetTheme === 'high-contrast' ? 'High contrast keeps the widget fully opaque. Your opacity setting applies to other themes.' : 'Preview the bookmark, then save to keep this opacity.'}</div>
             </div>
             <output htmlFor="speakeasy-widget-opacity">{widgetTheme === 'high-contrast' ? 100 : widgetOpacity}%</output>
           </div>
@@ -669,8 +753,11 @@ const HudSettingsForm = ({
           />
         </label>
 
-        <div className="hud-field no-drag">
-          <div className="hud-control-title">Widget size</div>
+        <div className="hud-field no-drag settings-size">
+          <div>
+            <div className="hud-control-title">Widget size</div>
+            <div className="hud-control-caption">Saved immediately.</div>
+          </div>
           <div className="hud-size-group" role="group" aria-label="Widget size">
             {WIDGET_SIZE_OPTIONS.map((option) => {
               const selected = option.id === widgetSize;
@@ -715,18 +802,20 @@ const HudSettingsForm = ({
         </div>
       </section>
 
-      <section className="hud-section" hidden={category !== 'help'}>
+      <section className="hud-section settings-help" hidden={category !== 'help'}>
         <h2 className="hud-section-title">Help & updates</h2>
 
-        <div className="hud-static-card">
+        <div className="hud-static-card settings-stats">
           <div className="hud-control-title">Your dictation</div>
           {runtimeState.dictationStats.totalDictations === 0 ? (
             <div className="hud-control-caption hud-body-copy">Your first dictation will show up here.</div>
           ) : (
             <>
-              <div className="hud-control-caption hud-body-copy">
-                {runtimeState.dictationStats.totalDictations.toLocaleString('en-US')} dictations · {runtimeState.dictationStats.totalWords.toLocaleString('en-US')} words · about {estimateTypingMinutes(runtimeState.dictationStats.totalWords)} min of typing at 40 wpm
-              </div>
+              <dl>
+                <div><dt>Dictations</dt><dd>{runtimeState.dictationStats.totalDictations.toLocaleString('en-US')}</dd></div>
+                <div><dt>Words</dt><dd>{runtimeState.dictationStats.totalWords.toLocaleString('en-US')}</dd></div>
+                <div><dt>Typing at 40 wpm</dt><dd>≈ {estimateTypingMinutes(runtimeState.dictationStats.totalWords).toLocaleString('en-US')} min</dd></div>
+              </dl>
               <div className="hud-inline-actions">
                 <button
                   type="button"
@@ -786,7 +875,7 @@ const HudSettingsForm = ({
               <select
                 className="hud-select"
                 value={supportCategory}
-                onChange={(event) => setSupportCategory(event.target.value as ProductSupportCategory)}
+                onChange={(event) => changeSupportCategory(event.target.value as ProductSupportCategory)}
               >
                 <option value="access">Access or sign-in</option>
                 <option value="billing">Billing</option>
@@ -816,7 +905,7 @@ const HudSettingsForm = ({
                   <input
                     type="checkbox"
                     checked={attachDictatedContent}
-                    onChange={(event) => setAttachDictatedContent(event.target.checked)}
+                    onChange={(event) => event.target.checked ? setAttachDictatedContent(true) : clearAttachment()}
                   />
                 </label>
                 {attachDictatedContent ? (
@@ -844,7 +933,7 @@ const HudSettingsForm = ({
               <button
                 type="button"
                 className="hud-inline-button hud-inline-button-accent"
-                disabled={supportBusy || auth.status !== 'signed-in' || !supportMessage.trim()}
+                disabled={supportBusy || auth.status !== 'signed-in' || !supportMessage.trim() || !submission}
                 onClick={() => void submitSupport()}
               >
                 {supportBusy ? 'Sending' : 'Send support request'}
@@ -923,14 +1012,12 @@ const HudSettingsForm = ({
         <div className="hud-control-caption hud-body-copy" role="status">{exportStatus}</div>
         <div className="hud-control-caption hud-body-copy">The support bundle includes recent errors and event history across restarts. Logs stay on this Mac until you share them.</div>
         </details>
-        <button type="button" onClick={onQuit} className="hud-inline-button hud-quit-button">Quit speakeasy.</button>
       </section>
 
       {capabilities.autoUpdate ? (
         <details className="hud-section hud-section-collapsible no-drag" hidden={category !== 'help'} open={['available', 'downloading', 'downloaded', 'error'].includes(updater.status)}>
           <summary className="hud-section-summary">
             <div>
-              <div className="hud-section-kicker">Updates</div>
               <h2 className="hud-section-title">App updates</h2>
             </div>
             <div className="hud-section-summary-meta">
@@ -981,22 +1068,21 @@ const HudSettingsForm = ({
         </details>
       ) : null}
 
+      <button type="button" hidden={category !== 'help'} onClick={onQuit} className="hud-inline-button hud-quit-button">Quit speakeasy.</button>
       </div>
       <div className="hud-footer no-drag">
         <div
           className="hud-footer-status hud-technical-label"
-          data-state={saveError ? 'error' : status}
+          data-state={saveError || status === 'error' ? 'error' : status === 'saving' ? 'saving' : isDirty ? 'dirty' : status}
           role="status"
           aria-live="polite"
           aria-atomic="true"
         >
+          {status !== 'saving' && !isDirty && !saveError && status !== 'error' && <CheckIcon aria-hidden="true" />}
           {saveError || (status === 'error' ? 'Could not save. Try again.' : status === 'saving' ? 'Saving changes…' : isDirty ? 'Unsaved changes' : status === 'saved' ? 'Changes saved' : 'All changes saved')}
         </div>
         <div className="hud-footer-actions">
-          <button type="button" onClick={async () => {
-            setSaveError('');
-            try { await onSave(); } catch { setSaveError('Could not save. Your edits are still here.'); }
-          }} disabled={!isDirty || status === 'saving'} className="hud-save-button">
+          <button type="button" onClick={save} disabled={!isDirty || status === 'saving'} className="hud-save-button">
             Save changes
           </button>
         </div>

@@ -6,6 +6,12 @@ export type ProtocolWake =
   | { kind: 'auth'; transactionId: string | null }
   | { kind: 'billing-return'; transactionId: string | null };
 
+// Configured local builds should leave the current text field focused at launch.
+export const selectOssStartup = (hasKey: boolean, openSettings: boolean, hotkeyAvailable: boolean) => {
+  if (!hasKey) return { target: 'api-key', panel: 'account' } as const;
+  return { target: 'overlay', panel: openSettings || !hotkeyAvailable ? 'dictation' : null } as const;
+};
+
 export const selectStartupDestination = ({
   edition,
   setupStatus

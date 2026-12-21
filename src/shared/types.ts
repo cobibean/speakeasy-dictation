@@ -265,6 +265,8 @@ export const isValidSettingValue = (key: AllowedSettingKey, value: unknown): boo
 export interface OverlayLayoutPayload {
   width: number;
   height: number;
+  /** One capture's transient pointer placement. Omit to restore the edge widget. */
+  pointerSession?: string;
   bookmark?: { width: number; height: number };
   interactiveRegions?: Array<{ x: number; y: number; width: number; height: number }>;
 }
@@ -339,7 +341,7 @@ export interface SpeakeasyAPI {
   beginStreamingCapture: (captureId: string) => Promise<boolean>;
   appendStreamingCapture: (captureId: string, chunk: ArrayBuffer) => Promise<boolean>;
   cancelStreamingCapture: (captureId: string) => void;
-  processAudioCapture: (payload: AudioCapturePayload) => Promise<void>;
+  processAudioCapture: (payload: AudioCapturePayload) => Promise<boolean>;
   getMicrophoneStatus: () => Promise<string>;
   requestMicrophoneAccess: () => Promise<boolean>;
   reportMicrophoneStatus: (

@@ -77,11 +77,14 @@ npm run dev
 ```
 
 This rebuilds both parts, downloads Electron's runtime if needed, and starts
-Electron. Keep the terminal open while using
-the app. Use its menu-bar menu to open **Settings**, then **Account & billing**.
-Create an API key in the [Groq console](https://console.groq.com/keys), enter it
-in **Groq API key**, and choose **Save changes**. The **Loaded** badge means a key
-is saved; a successful transcription is the actual processing check.
+Electron. Keep the terminal open while using the app. If there is no saved
+key, the app opens **Groq API key**. To return there later, click the paper
+plane at the edge of your screen or open **Settings** from the menu bar, then
+choose **Groq API key**. Older builds put this field under **Account & billing**.
+
+Create a key in the [Groq console](https://console.groq.com/keys), paste it
+into the field and choose **Save changes**. The **Loaded** badge means a key
+is saved. Try a short dictation to check that it works.
 
 The key is stored locally using Electron's encrypted credential storage. Do not
 share it in an issue, screenshot, diagnostic note, shell command or source file.
@@ -108,10 +111,21 @@ text stays on the clipboard for manual recovery. The Mac paste path does not
 invoke System Events or require an Automation grant.
 
 Click into an ordinary editable field in a text editor. Hold **Right Option**,
-speak a short English sentence, then release. The key is configurable in
-**Settings → Dictation**. Enable or disable **Polish before paste** and choose a
-cleanup strength there. Internet is required, and each capture has a five-minute
-maximum. Before submitting or sending the result, read it for accuracy.
+speak a short English sentence, then release. Internet is required, and each
+capture has a five-minute maximum. Read the result for accuracy before sending.
+
+In **Settings → Dictation**, changes to **Hotkey** take effect immediately.
+After adjusting **Polish before paste** or **Cleanup strength**, choose
+**Save changes**. Selecting a **Workflow preset** turns Polish back on.
+
+Look for a small paper plane near the spot where your pointer was when you
+pressed the key. Its trail moves with your voice. If you use macOS **Reduce
+motion** or the high-contrast theme, the plane stays still.
+
+In supported text fields, a brief gold highlight shows where your words landed
+without changing their formatting. It only appears when macOS can locate the
+inserted range. **Reduce motion** and **Reduce transparency** disable the
+highlight.
 
 Delivery depends on the target app and focus. Keep the original field available
 while processing. If automatic paste cannot complete, use the app's clipboard

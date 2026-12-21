@@ -1,0 +1,350 @@
+/* The index and footer stay anchored. Only the current page scrolls. */
+.quiet-settings.hud-panel-content.slipstream-settings {
+  --control-line: color-mix(in srgb, var(--flight-ink) 55%, var(--flight-paper));
+  --soft-rule: color-mix(in srgb, var(--flight-rule) 76%, var(--flight-paper));
+  --folio-pad: clamp(16px, 4vw, 28px);
+  container: folio / size;
+  grid-template-columns: clamp(137px, 25%, 198px) minmax(0, 1fr);
+  background: var(--flight-paper);
+  color: var(--flight-ink);
+  font: 500 13px/1.45 var(--flight-body);
+}
+.slipstream-settings.quiet-settings .settings-index {
+  grid-area: 1 / 1 / -1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--flight-wash);
+  border-right: 1px solid var(--flight-rule);
+}
+.slipstream-settings.quiet-settings .quiet-settings-nav {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 10px;
+  background: transparent;
+  border: 0;
+  gap: 4px;
+}
+.slipstream-settings.quiet-settings .quiet-settings-nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  min-height: 46px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--flight-ink);
+  font: 650 13px/1.4 var(--flight-body);
+  letter-spacing: -.014em;
+  transition: background .14s, color .14s;
+}
+.slipstream-settings.quiet-settings .quiet-settings-nav button svg { flex-shrink: 0; color: var(--flight-sky); }
+.slipstream-settings.quiet-settings .quiet-settings-nav button:hover { background: color-mix(in srgb, var(--flight-paper) 70%, transparent); }
+.slipstream-settings.quiet-settings .quiet-settings-nav button[aria-current] {
+  color: var(--flight-paper);
+  background: var(--flight-ink);
+  box-shadow: none;
+  font-weight: 730;
+}
+.slipstream-settings.quiet-settings .quiet-settings-nav button[aria-current] svg { color: inherit; }
+.settings-landscape {
+  margin-top: auto;
+  flex: none;
+  pointer-events: none;
+}
+.settings-reminder {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  color: var(--flight-muted);
+  font: 600 12px/1.35 var(--flight-body);
+}
+.settings-reminder kbd {
+  background: var(--flight-paper);
+  border: 1px solid var(--control-line);
+  box-shadow: 0 2px 0 var(--control-line);
+  color: var(--flight-ink);
+  border-radius: 7px;
+  font: 720 13px/1.2 var(--flight-body);
+  padding: 7px 12px;
+}
+.settings-hills { display: block; width: 100%; height: auto; }
+
+.slipstream-settings.quiet-settings .quiet-settings-pane {
+  container: fields / inline-size;
+  grid-area: 1 / 2;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-line) transparent;
+  scroll-padding-block: 14px;
+}
+.slipstream-settings.quiet-settings .hud-section {
+  color: var(--flight-ink);
+  padding: 22px var(--folio-pad) 12px;
+  overflow-wrap: anywhere;
+}
+.slipstream-settings.quiet-settings .hud-section-header { margin: 0 0 9px; }
+.slipstream-settings.quiet-settings .hud-section-title {
+  margin: 0;
+  color: var(--flight-ink);
+  font: 510 28px/1.12 var(--flight-title);
+  letter-spacing: -.034em;
+}
+.slipstream-settings.quiet-settings .hud-control-title {
+  color: var(--flight-ink);
+  font: 720 14px/1.4 var(--flight-body);
+  letter-spacing: -.016em;
+}
+.slipstream-settings.quiet-settings .hud-control-caption,
+.slipstream-settings.quiet-settings .hud-footer-status {
+  color: var(--flight-muted);
+  font: 500 12.5px/1.44 var(--flight-body);
+  letter-spacing: 0;
+  margin: 0;
+}
+.slipstream-settings.quiet-settings .hud-control-caption:empty { display: none; }
+.slipstream-settings.quiet-settings .hud-toggle-row .hud-control-title,
+.slipstream-settings.quiet-settings .hud-opacity-heading .hud-control-title { margin-bottom: 3px; }
+.slipstream-settings.quiet-settings .hud-field { gap: 6px; padding: 12px 0; }
+.slipstream-settings.quiet-settings .hud-toggle-row {
+  min-height: 66px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--soft-rule);
+  cursor: pointer;
+}
+.slipstream-settings.quiet-settings .quiet-dictation > .hud-field {
+  grid-template-columns: minmax(0,1fr) 156px;
+  gap: 3px 18px;
+  min-height: 66px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--soft-rule);
+}
+.slipstream-settings.quiet-settings .quiet-dictation > .hud-field:last-child { border-bottom: 0; }
+.slipstream-settings.quiet-settings .quiet-dictation > .hud-field .hud-select { align-self: center; }
+.slipstream-settings.quiet-settings .quiet-dictation > h2 { padding-bottom: 4px; }
+.slipstream-settings.quiet-settings .hud-select,
+.slipstream-settings.quiet-settings .hud-input,
+.slipstream-settings.quiet-settings .hud-inline-button,
+.slipstream-settings.quiet-settings .hud-save-button {
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--control-line);
+  border-radius: 9px;
+  padding: 9px 12px;
+  background: var(--flight-paper);
+  color: var(--flight-ink);
+  letter-spacing: -.012em;
+  font: 660 13px/1.35 var(--flight-body);
+  transition: border-color .15s ease-out, background .15s ease-out, transform .14s ease-out;
+}
+.slipstream-settings.quiet-settings .hud-select { appearance: auto; }
+.slipstream-settings.quiet-settings .hud-select:hover,
+.slipstream-settings.quiet-settings .hud-input:hover { border-color: var(--flight-sky); }
+.slipstream-settings.quiet-settings .hud-input { font-size: 14px; font-weight: 520; }
+.slipstream-settings.quiet-settings .hud-textarea { min-height: 88px; }
+.slipstream-settings.quiet-settings .hud-input::placeholder { color: var(--flight-muted); }
+.slipstream-settings.quiet-settings .hud-input-row { flex-wrap: wrap; }
+.slipstream-settings.quiet-settings .hud-input-row .hud-input { flex: 1 1 170px; }
+.slipstream-settings.quiet-settings .hud-inline-actions { padding-top: 12px; }
+.slipstream-settings.quiet-settings .hud-inline-button { align-self: flex-start; }
+.slipstream-settings.quiet-settings .hud-inline-button:hover:not(:disabled) {
+  background: var(--flight-wash);
+  border-color: var(--flight-sky);
+}
+.slipstream-settings.quiet-settings .hud-inline-button-accent,
+.slipstream-settings.quiet-settings .hud-save-button {
+  background: var(--flight-ink);
+  color: var(--flight-paper);
+  border-color: var(--flight-ink);
+}
+.slipstream-settings.quiet-settings .hud-inline-button-accent:hover:not(:disabled),
+.slipstream-settings.quiet-settings .hud-save-button:hover:not(:disabled) {
+  color: var(--flight-paper);
+  background: var(--flight-sky);
+}
+.slipstream-settings.quiet-settings button:disabled {
+  cursor: not-allowed;
+  opacity: 1;
+  color: var(--flight-muted);
+  background: color-mix(in srgb, var(--flight-rule) 45%, var(--flight-paper));
+  border-color: var(--flight-rule);
+}
+.slipstream-settings.quiet-settings .hud-switch { background: var(--flight-muted); box-shadow: none; }
+.slipstream-settings.quiet-settings .hud-switch.is-on { background: var(--flight-sky); }
+.slipstream-settings.quiet-settings .hud-switch .hud-switch-thumb {
+  background: var(--flight-paper);
+  box-shadow: 0 2px 3px rgb(0 0 0 / 12%);
+}
+.slipstream-settings.quiet-settings .hud-switch.is-on::before {
+  content: "";
+  position: absolute;
+  width: 9px; height: 5px;
+  top: 10px; left: 7px;
+  border: solid var(--flight-paper);
+  border-width: 0 0 2px 2px;
+  transform: rotate(-45deg);
+}
+
+/* Appearance */
+.slipstream-settings.quiet-settings .settings-appearance .hud-field:not(:last-child) { border-bottom: 1px solid var(--soft-rule); }
+.slipstream-settings.quiet-settings .hud-opacity-heading output { color: var(--flight-sky); white-space: nowrap; flex-shrink: 0; }
+.slipstream-settings.quiet-settings .hud-opacity-control { accent-color: var(--flight-sky); margin: -5px 0; }
+.slipstream-settings.quiet-settings .settings-size {
+  grid-template-columns: minmax(120px,1fr) 62%;
+  align-items: center;
+}
+.slipstream-settings.quiet-settings .hud-size-group { padding: 3px; gap: 2px; border-radius: 10px; background: var(--flight-wash); }
+.slipstream-settings.quiet-settings .hud-size-button { color: var(--flight-ink); border-radius: 7px; }
+.slipstream-settings.quiet-settings .hud-size-button.is-selected {
+  background: var(--flight-ink);
+  color: var(--flight-paper);
+  border-color: var(--flight-ink);
+}
+.slipstream-settings.quiet-settings .hud-theme-grid { margin-top: 6px; gap: 9px; }
+.slipstream-settings.quiet-settings .hud-theme-button {
+  background: var(--flight-paper);
+  border: 1px solid var(--flight-rule);
+  border-radius: 10px;
+}
+.slipstream-settings.quiet-settings .hud-theme-button.is-selected {
+  border-color: var(--flight-sky);
+  box-shadow: 0 0 0 1px var(--flight-sky);
+  background: var(--flight-wash);
+}
+.slipstream-settings.quiet-settings .hud-theme-label { color: var(--flight-ink); font-weight: 620; }
+.slipstream-settings.quiet-settings .theme-selected-mark { background: var(--flight-ink); color: var(--flight-paper); }
+
+/* Accounts, help and diagnostics */
+.slipstream-settings.quiet-settings .hud-static-card { border-color: var(--soft-rule); padding: 12px 0; }
+.slipstream-settings.quiet-settings .hud-badge {
+  white-space: nowrap;
+  font-weight: 720;
+  letter-spacing: 0;
+  border: 0;
+  padding: 6px 10px;
+  color: var(--flight-ink);
+  background: var(--flight-wash);
+}
+.slipstream-settings.quiet-settings .hud-badge-ready { color: var(--flight-sky); }
+.slipstream-settings.quiet-settings .hud-badge-missing { color: var(--theme-error); }
+.slipstream-settings.quiet-settings .settings-key .hud-input-row { margin-block: 16px 26px; }
+.slipstream-settings.quiet-settings .settings-key .hud-static-card { padding: 20px 0; border-top: 1px solid var(--flight-rule); border-bottom: 0; }
+.slipstream-settings.quiet-settings .settings-key .hud-inline-button { margin-top: 0; }
+.slipstream-settings.quiet-settings .settings-key .hud-static-card .hud-inline-button { margin-top: 8px; }
+.slipstream-settings.quiet-settings .quiet-account-identity { font: 500 14px/1.45 var(--flight-body); }
+.settings-ledger {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  padding: 14px 16px;
+  background: var(--flight-wash);
+  border-radius: 10px;
+}
+.slipstream-settings.quiet-settings .settings-ledger .hud-static-card { border: 0; padding: 0; gap: 3px; }
+.slipstream-settings.quiet-settings .settings-plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+}
+.slipstream-settings.quiet-settings .settings-plan > div { grid-column: 1; }
+.slipstream-settings.quiet-settings .settings-plan button { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+.slipstream-settings.quiet-settings .settings-stats { gap: 7px; display: grid; align-items: center; grid-template-columns: 1fr auto; }
+.slipstream-settings.quiet-settings .settings-stats > .hud-control-caption { grid-column: 1 / -1; }
+.slipstream-settings.quiet-settings .settings-stats .hud-inline-actions { grid-area: 1 / 2; padding: 0; }
+.settings-stats dl { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 14px; }
+.settings-stats dl div { display: flex; flex-direction: column-reverse; }
+.settings-stats dt { font: 600 12px/1.45 var(--flight-body); color: var(--flight-muted); }
+.settings-stats dd { font: 550 24px/1.15 var(--flight-title); color: var(--flight-sky); }
+.slipstream-settings.quiet-settings details.hud-static-card { padding: 3px 0; }
+.slipstream-settings.quiet-settings details[open].hud-static-card { padding-bottom: 16px; }
+.slipstream-settings.quiet-settings details > summary.hud-control-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; list-style: none; }
+.slipstream-settings.quiet-settings details > summary.hud-control-title::after {
+  content: ""; width: 8px; height: 8px; margin-right: 5px; flex: none;
+  border: solid var(--flight-sky); border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg); transition: transform .18s;
+}
+.slipstream-settings.quiet-settings details[open] > summary.hud-control-title::after { transform: rotate(225deg); }
+.slipstream-settings.quiet-settings .hud-diagnostics-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.slipstream-settings.quiet-settings .hud-quit-button { margin: 0 var(--folio-pad) 18px; }
+.slipstream-settings.quiet-settings .hud-section-collapsible { padding-block: 0 14px; }
+.slipstream-settings.quiet-settings .hud-section-summary .hud-section-title { font: 720 14px/1.4 var(--flight-body); letter-spacing: 0; }
+.slipstream-settings.quiet-settings .hud-section-summary .hud-badge-missing { color: var(--flight-muted); }
+.slipstream-settings.quiet-settings .hud-section-kicker { color: var(--flight-muted); text-transform: none; letter-spacing: 0; }
+.slipstream-settings.quiet-settings [role="alert"] { color: var(--theme-error); }
+
+/* The save confirmation stays beside its action at every scroll position. */
+.slipstream-settings.quiet-settings .hud-footer {
+  min-height: 68px;
+  padding: 11px var(--folio-pad);
+  background: var(--flight-paper);
+  border-color: var(--flight-rule);
+  align-items: center;
+}
+.slipstream-settings.quiet-settings .hud-save-button { min-width: 124px; }
+.slipstream-settings.quiet-settings .hud-footer-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  align-self: center;
+}
+.slipstream-settings.quiet-settings .hud-footer-status svg { color: var(--flight-sky); width: 18px; height: 18px; }
+.slipstream-settings.quiet-settings .hud-footer-status[data-state=dirty]::before {
+  content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--flight-red);
+}
+.slipstream-settings.quiet-settings .hud-footer-status[data-state=error] { color: var(--theme-error); }
+.slipstream-settings.quiet-settings :focus-visible { outline: 2px solid var(--flight-sky); outline-offset: 3px; }
+.slipstream-settings.quiet-settings .hud-switch:has(input:focus-visible) { outline: 2px solid var(--flight-sky); outline-offset: 4px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .slipstream-settings .quiet-settings-nav button svg { transition: transform .16s ease-out; }
+  .slipstream-settings .quiet-settings-nav button:hover svg { transform: translateY(-1px) rotate(-7deg); }
+  .slipstream-settings .quiet-settings-nav button:active svg { transform: translateY(1px); }
+  .slipstream-settings button:active:not(:disabled) { transform: scale(.98); }
+  .slipstream-settings .settings-reminder kbd { animation: key-drop .2s ease-out; }
+  .slipstream-settings .hud-footer-status svg { animation: key-drop .19s ease-out; }
+  @keyframes key-drop { from { transform: translateY(-3px); opacity: .5; } }
+}
+
+/* Respond to the actual panel, independent of screen edge and widget size. */
+@container folio (max-height: 414px) {
+  .settings-landscape .settings-hills { display: none; }
+  .settings-reminder { padding: 16px 4px; }
+}
+@container folio (max-height: 335px) {
+  .slipstream-settings .settings-landscape { display: none; }
+  .slipstream-settings.quiet-settings .quiet-settings-nav { padding: 7px; gap: 2px; }
+  .slipstream-settings.quiet-settings .quiet-settings-nav button { min-height: 44px; }
+  .slipstream-settings.quiet-settings .hud-footer { padding-block: 7px; min-height: 58px; }
+}
+@container folio (max-width: 660px) {
+  .slipstream-settings.quiet-settings .quiet-settings-nav { padding-inline: 7px; }
+  .slipstream-settings.quiet-settings .quiet-settings-nav button { padding-inline: 7px; gap: 6px; font-size: 12px; }
+  .slipstream-settings .quiet-settings-nav svg { width: 16px; }
+  .slipstream-settings.quiet-settings .hud-footer { flex-wrap: nowrap; padding-inline: 16px; }
+  .slipstream-settings.quiet-settings .hud-save-button { min-width: 0; }
+  .slipstream-settings.quiet-settings .hud-section { padding-inline: 16px; }
+  .slipstream-settings.quiet-settings .hud-quit-button { margin-inline: 16px; }
+}
+@container fields (max-width: 420px) {
+  .slipstream-settings.quiet-settings .quiet-dictation > .hud-field,
+  .slipstream-settings.quiet-settings .settings-size,
+  .slipstream-settings.quiet-settings .settings-plan,
+  .slipstream-settings.quiet-settings .hud-diagnostics-grid,
+  .settings-ledger { grid-template-columns: 1fr; }
+  .slipstream-settings.quiet-settings .settings-plan button,
+  .slipstream-settings.quiet-settings .quiet-dictation > .hud-field .hud-select { grid-column: 1; grid-row: auto; margin-top: 6px; }
+  .slipstream-settings.quiet-settings .hud-theme-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .slipstream-settings.quiet-settings .hud-section-header,
+  .slipstream-settings.quiet-settings .hud-section-summary { flex-wrap: wrap; }
+}
+
+@media (forced-colors: active) {
+  .slipstream-settings .quiet-settings-nav button[aria-current],
+  .slipstream-settings button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .slipstream-settings.quiet-settings .hud-switch { border: 1px solid CanvasText; }
+  .slipstream-settings.quiet-settings .hud-switch .hud-switch-thumb { background-color: CanvasText !important; }
+  .slipstream-settings.quiet-settings :focus-visible { outline: 3px dashed Highlight; }
+  .settings-hills { display: none; }
+  .settings-reminder { padding-bottom: 28px; }
+}

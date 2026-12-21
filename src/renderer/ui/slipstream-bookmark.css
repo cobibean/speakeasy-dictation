@@ -1,0 +1,209 @@
+/* Keep paint inside the existing native drag and click boxes. */
+.cursor-spine-widget[data-edge] .spine-bookmark {
+  --trail-color: color-mix(in srgb, var(--theme-symbol) 75%, var(--theme-widget));
+  --pip-offset: max(11px, calc(13px * var(--cursor-spine-scale)));
+  box-shadow: 0 4px 13px rgb(12 36 54 / 16%), inset 0 0 0 1px rgb(14 39 60 / 12%);
+}
+
+.cursor-spine-widget[data-edge] .spine-settings-trigger::after {
+  content: none;
+}
+
+.cursor-spine-widget[data-edge][data-motion] .spine-settings-trigger {
+  z-index: 1;
+  cursor: pointer;
+  color: var(--theme-symbol);
+  background: linear-gradient(var(--paper-axis, to bottom), var(--theme-widget) 62%, transparent);
+}
+
+.cursor-spine-widget[data-edge="top"] .spine-settings-trigger {
+  --paper-axis: to right;
+}
+
+.cursor-spine-widget[data-edge] .spine-settings-trigger:focus-visible {
+  outline: 2px solid var(--theme-symbol);
+  outline-offset: -3px;
+}
+
+.spine-folded-plane {
+  position: relative;
+  display: block;
+  width: 76%;
+  height: auto;
+  pointer-events: none;
+  transform: rotate(-34deg);
+  transition: translate 140ms ease-out;
+}
+
+/* Keep the crease legible against dark covers without tinting the stripes. */
+html:not([data-widget-theme="ivory-cellar"]) .spine-folded-plane path[stroke] {
+  stroke: #88b6cc;
+  stroke-width: 1.1;
+}
+
+html[data-widget-theme="high-contrast"] .spine-bookmark {
+  outline: none;
+}
+
+html[data-widget-theme="high-contrast"] .spine-bookmark::after {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  content: "";
+  border: 1px solid var(--theme-symbol);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.cursor-spine-widget[data-edge="right"] .spine-folded-plane {
+  transform: scaleX(-1) rotate(-34deg);
+}
+
+.cursor-spine-widget[data-edge="top"] .spine-folded-plane {
+  transform: scaleX(-1) rotate(-8deg);
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  html:not([data-widget-theme="high-contrast"]) .spine-settings-trigger:hover .spine-folded-plane {
+    translate: 0 -2px;
+  }
+}
+
+.spine-ink-trail {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  top: calc(var(--spine-thickness) * .60);
+  left: 0;
+  width: 100%;
+  height: calc(100% - var(--spine-thickness) * .60 - var(--pip-offset) - 4px);
+  fill: var(--trail-color);
+}
+
+.cursor-spine-widget[data-edge="right"] .spine-ink-trail {
+  transform: scaleX(-1);
+}
+
+.cursor-spine-widget[data-edge="top"] .spine-ink-trail {
+  top: 0;
+  left: calc(var(--spine-thickness) * .66);
+  height: 100%;
+  width: calc(100% - var(--spine-thickness) * .66 - var(--pip-offset) - 4px);
+}
+
+.cursor-spine-widget[data-edge]:not([data-edge="top"]) .spine-bookmark .spine-state-pip {
+  left: calc(50% - 3px);
+  bottom: calc(var(--pip-offset) - 3px);
+}
+
+.cursor-spine-widget[data-edge="top"] .spine-bookmark .spine-state-pip {
+  right: calc(var(--pip-offset) - 3px);
+  bottom: calc(50% - 3px);
+}
+
+.cursor-spine-widget[data-edge] .spine-bookmark .spine-state-pip {
+  width: 6px;
+  height: 6px;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.cursor-spine-widget[data-status="idle"][data-cleanup-fallback="false"] .spine-bookmark .spine-state-pip {
+  background: var(--theme-signal);
+}
+
+/* Recovery notices stay inside the 232 × 64 caption allowance. */
+.cursor-spine-widget[data-edge][data-motion] > .spine-status-label {
+  padding: 8px 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--theme-border);
+  border-radius: 10px;
+  background: var(--theme-surface);
+  font: 700 12px/1.45 var(--flight-body, "Manrope", sans-serif);
+  color: var(--state-ink);
+  box-shadow: 0 3px 9px rgb(12 36 54 / 13%);
+}
+
+.cursor-spine-widget[data-edge][data-motion] > button.spine-status-label {
+  min-height: 44px;
+  color: var(--theme-text);
+  border-color: var(--theme-control-border);
+  box-shadow: inset 3px 0 var(--state-ink), 0 3px 9px rgb(12 36 54 / 13%);
+}
+
+.spine-notice-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.spine-notice-action svg {
+  flex: none;
+  color: var(--state-ink);
+}
+
+.cursor-spine-widget[data-edge][data-motion] > button.spine-status-label:hover {
+  background: var(--theme-inset);
+}
+
+.cursor-spine-widget[data-edge][data-motion] > button.spine-status-label:focus-visible {
+  outline-offset: -3px;
+}
+
+/* The wordmark keeps its original clear space. The path can shrink as the
+   caption grows, leaving the status and close target intact. */
+.cursor-spine-widget .spine-settings-header {
+  height: 80px;
+  gap: 20px;
+  padding: 16px 20px 16px 26px;
+  background: var(--theme-surface);
+  border-color: var(--theme-border);
+}
+
+.cursor-spine-widget .quiet-header-status {
+  flex: none;
+  max-width: 190px;
+  margin: 0;
+  font: 700 13px/1.4 var(--flight-body, "Manrope", sans-serif);
+  color: var(--state-ink);
+}
+
+.cursor-spine-widget .spine-settings-close {
+  flex: none;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--theme-text);
+  background: var(--theme-inset);
+  border: 1px solid var(--theme-border);
+}
+
+.cursor-spine-widget .spine-settings-close svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  stroke: none;
+}
+
+.cursor-spine-widget .spine-settings-close:hover {
+  background: var(--theme-selected);
+}
+
+.cursor-spine-widget .spine-settings-close:focus-visible {
+  outline: 2px solid var(--theme-text);
+  outline-offset: 2px;
+}
+
+@media (max-width: 560px) {
+  .cursor-spine-widget .spine-settings-header { gap: 10px; padding-inline: 14px; }
+  .cursor-spine-widget .spine-settings-brand > img { width: 126px; }
+  .spine-header-flight { display: none; }
+  .cursor-spine-widget .quiet-header-status { flex: 1; text-align: right; margin-left: auto; }
+}
+
+@media (forced-colors: active) {
+  .spine-ink-trail, .spine-header-wake { fill: CanvasText; }
+  .spine-settings-trigger:focus-visible { outline-color: Highlight; }
+}

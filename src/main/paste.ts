@@ -33,7 +33,7 @@ export const pasteText = async (
 
   try {
     await pasteTextWithExecutor(text, clipboard, execFileAsync, platform as PastePlatform, onTiming,
-      platform === 'darwin' ? () => pasteToMacTarget(target) : undefined);
+      platform === 'darwin' ? () => pasteToMacTarget(target, text.length) : undefined);
   } catch (error) {
     if (error instanceof ClipboardOnlyPasteError) {
       throw new SpeakeasyError(
